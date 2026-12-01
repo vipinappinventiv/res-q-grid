@@ -3,9 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import type { AppConfig } from './config/env.validation';
+import { handleStartupFailure } from './lifecycle';
 
-async function bootstrap() {
+async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
+
   const config = app.get(ConfigService<AppConfig, true>);
   const nodeEnv = config.get('NODE_ENV', { infer: true });
   const port = config.get('PORT', { infer: true });
@@ -13,4 +16,7 @@ async function bootstrap() {
   await app.listen(port);
   Logger.log(`Environment ${nodeEnv} listening on port ${port}`, 'Bootstrap');
 }
-void bootstrap();
+
+void bootstrap().catch((error: unknown) => {
+  handleStartupFailure(error);
+});
