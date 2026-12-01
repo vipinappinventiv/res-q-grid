@@ -27,8 +27,10 @@ npm run build && npm run start:prod
 Development listens on port 3000, QA on 3001, and the production sample on 3002. The startup log includes the environment name and port.
 
 ```bash
-curl http://localhost:3000/
+curl http://localhost:3000/api/v1
 ```
+
+`GET /` is not an API route and returns 404. Future business routes use the same `/api/v1` prefix.
 
 Expected response:
 

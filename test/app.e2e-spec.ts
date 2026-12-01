@@ -18,16 +18,20 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer()).get('/').expect(200).expect({
+  it('/api/v1 (GET)', () => {
+    return request(app.getHttpServer()).get('/api/v1').expect(200).expect({
       name: 'ResQGrid',
       message: 'API is running',
     });
   });
 
+  it('/ (GET) is not an API route', () => {
+    return request(app.getHttpServer()).get('/').expect(404);
+  });
+
   it('sets baseline security headers', () => {
     return request(app.getHttpServer())
-      .get('/')
+      .get('/api/v1')
       .expect(200)
       .expect('x-content-type-options', 'nosniff')
       .expect('x-frame-options', 'SAMEORIGIN')
