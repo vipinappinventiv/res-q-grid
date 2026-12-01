@@ -44,7 +44,10 @@ Stop the server with `Ctrl+C` in the terminal where it is running.
 ## Checks
 
 ```bash
+npm run lint
 npm test
 npm run test:e2e
 npm run build
 ```
+
+`npm run lint` reports problems and leaves files unchanged. `npm run lint:fix` applies the automatic fixes.
