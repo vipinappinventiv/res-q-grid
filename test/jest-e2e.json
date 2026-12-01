@@ -3,6 +3,7 @@
   "rootDir": ".",
   "testEnvironment": "node",
   "watchman": false,
+  "setupFiles": ["<rootDir>/set-development-env.ts"],
   "testRegex": ".e2e-spec.ts$",
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"

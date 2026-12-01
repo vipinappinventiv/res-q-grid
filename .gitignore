@@ -11,7 +11,7 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# environment and secrets
+# Local environment files. Commit .env.example only.
 .env
 .env.*
 !.env.example

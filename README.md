@@ -13,11 +13,18 @@ This repository currently contains a minimal NestJS application. Database, Redis
 
 ```bash
 npm install
-cp .env.example .env
 npm run start:dev
 ```
 
-Local settings live in `.env`. That file is not committed. `PORT` controls the listen port and defaults to `3000` when it is omitted. A value already present in the shell takes priority over `.env`.
+`NODE_ENV` selects the file: `.env.development`, `.env.qa`, or `.env.production`. Those files stay on your machine. `.env.example` is the committed list of names. A variable already set in the shell overrides the file.
+
+```bash
+npm run start:dev
+npm run start:qa
+npm run build && npm run start:prod
+```
+
+Development listens on port 3000, QA on 3001, and the production sample on 3002. The startup log includes the environment name and port.
 
 ```bash
 curl http://localhost:3000/
