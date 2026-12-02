@@ -18,7 +18,6 @@ describe('AppController', () => {
     it('returns the running API status', () => {
       expect(appController.getStatus()).toEqual({
         name: 'ResQGrid',
-        message: 'API is running',
       });
     });
   });

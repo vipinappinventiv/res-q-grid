@@ -1,0 +1,62 @@
+import {
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+  SetMetadata,
+  StreamableFile,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { Observable, map } from 'rxjs';
+
+export const RESPONSE_MESSAGE = 'response_message';
+
+export const ResponseMessage = (message: string) =>
+  SetMetadata(RESPONSE_MESSAGE, message);
+
+export const DEFAULT_SUCCESS_MESSAGE = 'Operation completed successfully';
+
+export interface SuccessResponse<T> {
+  success: true;
+  message: string;
+  data: T;
+}
+
+@Injectable()
+export class ResponseInterceptor implements NestInterceptor {
+  constructor(private readonly reflector: Reflector) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if (context.getType() !== 'http') {
+      return next.handle();
+    }
+
+    const response = context.switchToHttp().getResponse<{
+      headersSent: boolean;
+    }>();
+
+    if (response.headersSent) {
+      return next.handle();
+    }
+
+    const message =
+      this.reflector.getAllAndOverride<string>(RESPONSE_MESSAGE, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? DEFAULT_SUCCESS_MESSAGE;
+
+    return next.handle().pipe(
+      map((data: unknown) => {
+        if (data instanceof StreamableFile) {
+          return data;
+        }
+
+        return {
+          success: true,
+          message,
+          data: data ?? null,
+        };
+      }),
+    );
+  }
+}

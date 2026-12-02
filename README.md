@@ -36,8 +36,11 @@ Expected response:
 
 ```json
 {
-  "name": "ResQGrid",
-  "message": "API is running"
+  "success": true,
+  "message": "API is running",
+  "data": {
+    "name": "ResQGrid"
+  }
 }
 ```
 
