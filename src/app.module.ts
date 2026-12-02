@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app/app.controller';
 import { AppService } from './app/app.service';
 import { HealthController } from './health/health.controller';
 import { ResponseExceptionFilter } from './common/response/response-exception.filter';
 import { ResponseInterceptor } from './common/response/response.interceptor';
+import { requestIdFor } from './common/request-id/request-id';
 import { resolveEnvFilePath } from './config/env-file';
 import { validateEnv } from './config/env.validation';
 
@@ -17,6 +19,7 @@ import { validateEnv } from './config/env.validation';
       envFilePath: resolveEnvFilePath(process.env.NODE_ENV),
       validate: validateEnv,
     }),
+    loggerModule(),
   ],
   controllers: [AppController, HealthController],
   providers: [
@@ -32,3 +35,12 @@ import { validateEnv } from './config/env.validation';
   ],
 })
 export class AppModule {}
+
+function loggerModule() {
+  return LoggerModule.forRoot({
+    pinoHttp: {
+      redact: ['req.headers.authorization'],
+      genReqId: (request) => requestIdFor(request),
+    },
+  });
+}

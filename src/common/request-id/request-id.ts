@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 
 export const REQUEST_ID_HEADER = 'x-request-id';
@@ -28,16 +29,31 @@ export function resolveRequestId(
   return generate();
 }
 
+export function requestIdFor(
+  request: IncomingMessage & RequestIdState,
+): string {
+  if (hasSafeId(request.id)) {
+    return request.id;
+  }
+
+  if (hasSafeId(request.requestId)) {
+    return request.requestId;
+  }
+
+  return resolveRequestId(request.headers[REQUEST_ID_HEADER]);
+}
+
 export function requestIdMiddleware(
   request: Request & RequestIdState,
   response: Response,
   next: NextFunction,
 ): void {
-  console.log('requestIdMiddleware', request.headers);
-  const requestId = resolveRequestId(request.headers[REQUEST_ID_HEADER]);
-  console.log('requestId', requestId);
+  const requestId = requestIdFor(request);
   request.requestId = requestId;
-  console.log('request', request);
   response.setHeader('X-Request-Id', requestId);
   next();
+}
+
+function hasSafeId(value: unknown): value is string {
+  return typeof value === 'string' && isSafeRequestId(value);
 }
