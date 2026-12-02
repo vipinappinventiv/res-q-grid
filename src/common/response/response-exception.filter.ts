@@ -8,6 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isSafeRequestId, type RequestIdState } from '../request-id/request-id';
 import type { AppConfig, NodeEnv } from '../../config/env.validation';
 
 const UNEXPECTED_ERROR_MESSAGE = 'Internal server error';
@@ -42,14 +43,16 @@ export class ResponseExceptionFilter implements ExceptionFilter {
       return;
     }
 
-    const response = host.switchToHttp().getResponse<HttpErrorResponse>();
+    const http = host.switchToHttp();
+    const response = http.getResponse<HttpErrorResponse>();
+    const requestId = readRequestId(http.getRequest<RequestIdState>());
     const resolved = resolveException(
       exception,
       this.config.get('NODE_ENV', { infer: true }),
     );
 
     if (isServerFailure(resolved.status)) {
-      logServerFailure(exception);
+      logServerFailure(exception, requestId);
     }
 
     if (response.headersSent) {
@@ -121,12 +124,24 @@ function unexpectedClientMessage(exception: unknown, nodeEnv: NodeEnv): string {
   return safeExceptionMessage(exception) ?? UNEXPECTED_ERROR_MESSAGE;
 }
 
-function logServerFailure(exception: unknown): void {
+function logServerFailure(
+  exception: unknown,
+  requestId: string | undefined,
+): void {
+  const detail = safeExceptionMessage(exception) ?? 'Unexpected failure';
+
   Logger.error(
-    safeExceptionMessage(exception) ?? 'Unexpected failure',
+    requestId === undefined ? detail : `${requestId} ${detail}`,
     exception instanceof Error ? exception.stack : undefined,
     ResponseExceptionFilter.name,
   );
+}
+
+function readRequestId(request: RequestIdState): string | undefined {
+  return typeof request.requestId === 'string' &&
+    isSafeRequestId(request.requestId)
+    ? request.requestId
+    : undefined;
 }
 
 function safeExceptionMessage(exception: unknown): string | undefined {

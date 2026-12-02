@@ -56,6 +56,8 @@ A failed call uses the error envelope. `GET /` returns HTTP 404:
 
 `errors` lists itemized problems, such as several invalid fields. An unexpected failure is logged with its stack. In production the client receives `Internal server error`, and the stack stays in the log.
 
+Every response includes `X-Request-Id`. A token of letters, numbers, `_`, and `-`, up to 128 characters, is kept. Any other value is replaced with a generated id. Server-error logs include that id. The JSON body does not.
+
 Stop the server with `Ctrl+C` in the terminal where it is running.
 
 ## Checks

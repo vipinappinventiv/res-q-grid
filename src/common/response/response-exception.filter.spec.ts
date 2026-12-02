@@ -111,6 +111,33 @@ describe('ResponseExceptionFilter', () => {
     );
   });
 
+  it('adds a safe request id to a server-error log', () => {
+    const { host } = buildHost(false, 'http', 'pickup-42');
+    const error = new Error('column quantity does not exist');
+
+    filterFor('production').catch(error, host);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'pickup-42 column quantity does not exist',
+      error.stack,
+      ResponseExceptionFilter.name,
+    );
+  });
+
+  it('does not log an unsafe request id', () => {
+    const { host } = buildHost(false, 'http', 'bad id');
+    const error = new Error('disk full');
+
+    filterFor('production').catch(error, host);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'disk full',
+      error.stack,
+      ResponseExceptionFilter.name,
+    );
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('bad id');
+  });
+
   it('does not write a response that was already sent', () => {
     const { host, status, json } = buildHost(true);
 
@@ -146,12 +173,17 @@ function filterFor(nodeEnv: NodeEnv): ResponseExceptionFilter {
   return new ResponseExceptionFilter(config);
 }
 
-function buildHost(headersSent = false, type: 'http' | 'rpc' = 'http') {
+function buildHost(
+  headersSent = false,
+  type: 'http' | 'rpc' = 'http',
+  requestId?: string,
+) {
   const json = jest.fn();
   const status = jest.fn(() => ({ json }));
   const host = {
     getType: () => type,
     switchToHttp: () => ({
+      getRequest: () => ({ requestId }),
       getResponse: () => ({ headersSent, status, json }),
     }),
   } as ArgumentsHost;

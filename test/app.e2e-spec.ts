@@ -5,6 +5,9 @@ import { App } from 'supertest/types';
 import { configureApp } from './../src/bootstrap/configure-app';
 import { AppModule } from './../src/app.module';
 
+const GENERATED_REQUEST_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
 
@@ -32,11 +35,38 @@ describe('AppController (e2e)', () => {
   });
 
   it('/ (GET) is not an API route', () => {
-    return request(app.getHttpServer()).get('/').expect(404).expect({
-      success: false,
-      message: 'Cannot GET /',
-      errors: [],
-    });
+    return request(app.getHttpServer())
+      .get('/')
+      .expect(404)
+      .expect('x-request-id', GENERATED_REQUEST_ID)
+      .expect({
+        success: false,
+        message: 'Cannot GET /',
+        errors: [],
+      });
+  });
+
+  it('returns a generated request id', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1')
+      .expect(200)
+      .expect('x-request-id', GENERATED_REQUEST_ID);
+  });
+
+  it('keeps a safe incoming request id', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1')
+      .set('X-Request-Id', 'pickup-42')
+      .expect(200)
+      .expect('x-request-id', 'pickup-42');
+  });
+
+  it('replaces an unsafe request id', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1')
+      .set('X-Request-Id', 'bad id')
+      .expect(200)
+      .expect('x-request-id', GENERATED_REQUEST_ID);
   });
 
   it('sets baseline security headers', () => {
