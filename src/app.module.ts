@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app/app.controller';
 import { AppService } from './app/app.service';
+import { HealthController } from './health/health.controller';
 import { ResponseExceptionFilter } from './common/response/response-exception.filter';
 import { ResponseInterceptor } from './common/response/response.interceptor';
 import { resolveEnvFilePath } from './config/env-file';
@@ -17,7 +18,7 @@ import { validateEnv } from './config/env.validation';
       validate: validateEnv,
     }),
   ],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [
     AppService,
     {

@@ -34,6 +34,29 @@ describe('AppController (e2e)', () => {
       });
   });
 
+  it('GET /health/live reports the process without the API prefix', () => {
+    return request(app.getHttpServer())
+      .get('/health/live')
+      .expect(200)
+      .expect('x-request-id', GENERATED_REQUEST_ID)
+      .expect({
+        success: true,
+        message: 'Process is live',
+        data: { status: 'ok' },
+      });
+  });
+
+  it('GET /api/v1/health/live is not the liveness route', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/health/live')
+      .expect(404)
+      .expect({
+        success: false,
+        message: 'Cannot GET /api/v1/health/live',
+        errors: [],
+      });
+  });
+
   it('/ (GET) is not an API route', () => {
     return request(app.getHttpServer())
       .get('/')

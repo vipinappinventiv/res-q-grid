@@ -44,6 +44,22 @@ Expected success response:
 }
 ```
 
+`GET /health/live` stays outside the API prefix. A deployment platform uses it to check that this process is up. It does not check PostgreSQL or Redis.
+
+```bash
+curl http://localhost:3000/health/live
+```
+
+```json
+{
+  "success": true,
+  "message": "Process is live",
+  "data": {
+    "status": "ok"
+  }
+}
+```
+
 A failed call uses the error envelope. `GET /` returns HTTP 404:
 
 ```json
