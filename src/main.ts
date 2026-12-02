@@ -2,9 +2,9 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { configureApp } from './configure-app';
+import { configureApp } from './bootstrap/configure-app';
 import type { AppConfig } from './config/env.validation';
-import { handleStartupFailure } from './lifecycle';
+import { handleStartupFailure } from './bootstrap/lifecycle';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
