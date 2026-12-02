@@ -30,9 +30,9 @@ Development listens on port 3000, QA on 3001, and the production sample on 3002.
 curl http://localhost:3000/api/v1
 ```
 
-`GET /` is not an API route and returns 404. Future business routes use the same `/api/v1` prefix.
+Future business routes use the same `/api/v1` prefix. `GET /` is outside that prefix.
 
-Expected response:
+Expected success response:
 
 ```json
 {
@@ -43,6 +43,18 @@ Expected response:
   }
 }
 ```
+
+A failed call uses the error envelope. `GET /` returns HTTP 404:
+
+```json
+{
+  "success": false,
+  "message": "Cannot GET /",
+  "errors": []
+}
+```
+
+`errors` lists itemized problems, such as several invalid fields. An unexpected failure is logged with its stack. In production the client receives `Internal server error`, and the stack stays in the log.
 
 Stop the server with `Ctrl+C` in the terminal where it is running.
 

@@ -32,7 +32,11 @@ describe('AppController (e2e)', () => {
   });
 
   it('/ (GET) is not an API route', () => {
-    return request(app.getHttpServer()).get('/').expect(404);
+    return request(app.getHttpServer()).get('/').expect(404).expect({
+      success: false,
+      message: 'Cannot GET /',
+      errors: [],
+    });
   });
 
   it('sets baseline security headers', () => {

@@ -1,8 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app/app.controller';
 import { AppService } from './app/app.service';
+import { ResponseExceptionFilter } from './common/response/response-exception.filter';
 import { ResponseInterceptor } from './common/response/response.interceptor';
 import { resolveEnvFilePath } from './config/env-file';
 import { validateEnv } from './config/env.validation';
@@ -19,6 +20,10 @@ import { validateEnv } from './config/env.validation';
   controllers: [AppController],
   providers: [
     AppService,
+    {
+      provide: APP_FILTER,
+      useClass: ResponseExceptionFilter,
+    },
     {
       provide: APP_INTERCEPTOR,
       useClass: ResponseInterceptor,
