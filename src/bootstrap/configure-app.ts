@@ -1,7 +1,13 @@
 import { RequestMethod, type INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { requestIdMiddleware } from '../common/request-id/request-id';
+import type { AppConfig } from '../config/env.validation';
 import { LIVENESS_ROUTE } from '../health/health.controller';
+
+const DOCS_PATH = 'docs';
 
 export function configureApp(app: INestApplication): void {
   app.use(requestIdMiddleware);
@@ -9,4 +15,60 @@ export function configureApp(app: INestApplication): void {
     exclude: [{ path: LIVENESS_ROUTE, method: RequestMethod.GET }],
   });
   app.use(helmet());
+  mountSwagger(app);
+}
+
+function mountSwagger(app: INestApplication): void {
+  if (!swaggerIsEnabled(app)) {
+    return;
+  }
+
+  app.use(swaggerDocsHeaders);
+
+  // New HTTP routes must also be documented with @ApiOperation and @ApiOkResponse.
+  SwaggerModule.setup(DOCS_PATH, app, () => buildOpenApiDocument(app), {
+    swaggerOptions: { validatorUrl: null },
+  });
+}
+
+function swaggerIsEnabled(app: INestApplication): boolean {
+  return (
+    app.get(ConfigService<AppConfig, true>).get('NODE_ENV', { infer: true }) !==
+    'production'
+  );
+}
+
+function buildOpenApiDocument(app: INestApplication) {
+  return SwaggerModule.createDocument(
+    app,
+    new DocumentBuilder()
+      .setTitle('ResQGrid')
+      .setDescription('Resource donation and recovery API.')
+      .setVersion('1')
+      .build(),
+  );
+}
+
+const swaggerHelmet = helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:'],
+    },
+  },
+});
+
+function swaggerDocsHeaders(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): void {
+  if (!request.path.startsWith(`/${DOCS_PATH}`)) {
+    next();
+    return;
+  }
+
+  swaggerHelmet(request, response, next);
 }

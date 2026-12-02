@@ -60,6 +60,12 @@ curl http://localhost:3000/health/live
 }
 ```
 
+Development and QA serve API docs at `/docs`. Production does not.
+
+```bash
+curl http://localhost:3000/docs
+```
+
 A failed call uses the error envelope. `GET /` returns HTTP 404:
 
 ```json
