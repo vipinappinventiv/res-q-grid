@@ -12,6 +12,7 @@ import { resolveEnvFilePath } from './config/env-file';
 import { validateEnv } from './config/env.validation';
 
 @Module({
+  //doosre modules ko application/module graph mein connect karna
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
@@ -21,7 +22,9 @@ import { validateEnv } from './config/env.validation';
     }),
     loggerModule(),
   ],
+  //HTTP controllers register karna.
   controllers: [AppController, HealthController],
+  //current module ke providers register karna
   providers: [
     AppService,
     {

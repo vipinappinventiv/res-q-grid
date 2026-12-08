@@ -35,6 +35,7 @@ export class ResponseInterceptor implements NestInterceptor {
       headersSent: boolean;
     }>();
 
+    //kisi route ne manually response send kar diya ho.
     if (response.headersSent) {
       return next.handle();
     }
@@ -45,6 +46,8 @@ export class ResponseInterceptor implements NestInterceptor {
         context.getClass(),
       ]) ?? DEFAULT_SUCCESS_MESSAGE;
 
+    //next.handle() controller execution ka Observable deta hai,
+    // aur return us Observable ko interceptor ke caller (NestJS pipeline) tak pahunchata hai.
     return next.handle().pipe(
       map((data: unknown) => {
         if (data instanceof StreamableFile) {

@@ -1,0 +1,30 @@
+/**
+ * 1. Provider (DI container mein register)
+- Provider ek class/value/factory ho sakta hai jise NestJS DI container manage karta hai
+- providers mein register karne par NestJS us provider ko manage karta hai.
+- Use constructor injection se same module ya importing module mein use kar sakte ho (cross-module use ke liye export/import zaroori hai).
+
+2. Controller (HTTP routes)
+- Controller HTTP routes define karta hai.
+- Jaise GET /users, POST /users.
+- Incoming requests receive karke appropriate service ko call karta hai.
+
+3. Imports (doosre modules ki exported capabilities access)
+- imports mein doosre modules ko import karte hain.
+- Lekin doosre module ki saari cheezein accessible nahi hoti.
+- Sirf exported providers accessible hote hain.
+
+4. Exports (apne providers ko doosre modules ke liye expose karna)
+- exports decide karta hai ki apne module ke kaunse providers doosre modules ko available karne hain.
+
+
+ app.get() ka kaam hai NestJS application ke andar registered
+ kisi provider ka instance/object retrieve karna. like Logger, ConfigService, etc.
+ LoggerModule and ConfigModule must be imported in AppModule
+ so their exported providers (PinoLogger, ConfigService) become
+ available in the NestJS DI container.
+ app.get() retrieves their registered instances from the DI container.
+ app.useLogger(app.get(PinoLogger));
+
+  
+ */
