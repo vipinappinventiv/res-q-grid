@@ -44,6 +44,11 @@ function loggerModule() {
     pinoHttp: {
       redact: ['req.headers.authorization'],
       genReqId: (request) => requestIdFor(request),
+      customProps: (request) => ({
+        source: 'resqgrid-api',
+      }),
+      customSuccessMessage: (request, response) =>
+        `${request.method} ${request.url} completed`,
     },
   });
 }
