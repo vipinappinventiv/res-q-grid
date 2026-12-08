@@ -5,6 +5,7 @@ export type NodeEnv = (typeof NODE_ENVS)[number];
 export interface AppConfig {
   NODE_ENV: NodeEnv;
   PORT: number;
+  DATABASE_URL: string;
 }
 
 const MIN_PORT = 1;
@@ -14,14 +15,21 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
   const errors: string[] = [];
   const nodeEnv = parseNodeEnv(config.NODE_ENV, errors);
   const port = parsePort(config.PORT, errors);
+  const databaseUrl = parseDatabaseUrl(config.DATABASE_URL, errors);
 
-  if (errors.length > 0 || nodeEnv === undefined || port === undefined) {
+  if (
+    errors.length > 0 ||
+    nodeEnv === undefined ||
+    port === undefined ||
+    databaseUrl === undefined
+  ) {
     throw new Error(errors.join('\n'));
   }
 
   return {
     NODE_ENV: nodeEnv,
     PORT: port,
+    DATABASE_URL: databaseUrl,
   };
 }
 
@@ -47,6 +55,26 @@ function parsePort(value: unknown, errors: string[]): number | undefined {
   }
 
   return port;
+}
+
+function parseDatabaseUrl(
+  value: unknown,
+  errors: string[],
+): string | undefined {
+  const url = typeof value === 'string' ? value.trim() : '';
+
+  try {
+    const protocol = new URL(url).protocol;
+
+    if (protocol === 'postgresql:' || protocol === 'postgres:') {
+      return url;
+    }
+  } catch {
+    // The message below covers a blank or unparseable value.
+  }
+
+  errors.push('DATABASE_URL must be a postgresql URL');
+  return undefined;
 }
 
 function readPort(value: unknown): number | null {

@@ -2,7 +2,7 @@
 
 Backend for the ResQGrid resource donation and recovery platform.
 
-This repository currently contains a minimal NestJS application. Database, Redis, authentication, and Docker are not part of this step.
+This repository contains the API foundation and a local PostGIS database. Redis, authentication, and donation routes are not part of this step.
 
 ## Requirements
 
@@ -17,6 +17,14 @@ npm run start:dev
 ```
 
 `NODE_ENV` selects the file: `.env.development`, `.env.qa`, or `.env.production`. Those files stay on your machine. `.env.example` is the committed list of names. A variable already set in the shell overrides the file.
+
+Local PostgreSQL with PostGIS:
+
+```bash
+docker compose up -d
+```
+
+`DATABASE_URL` in the sample files matches that container: `postgresql://resqgrid:resqgrid@localhost:5432/resqgrid`. The password is only for this local database. The API reads the URL at startup and opens a connection on the first query.
 
 ```bash
 npm run start:dev

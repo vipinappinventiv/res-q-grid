@@ -10,6 +10,7 @@ import { ResponseInterceptor } from './common/response/response.interceptor';
 import { requestIdFor } from './common/request-id/request-id';
 import { resolveEnvFilePath } from './config/env-file';
 import { validateEnv } from './config/env.validation';
+import { DatabaseModule } from './database/database.module';
 
 @Module({
   //doosre modules ko application/module graph mein connect karna
@@ -20,6 +21,7 @@ import { validateEnv } from './config/env.validation';
       envFilePath: resolveEnvFilePath(process.env.NODE_ENV),
       validate: validateEnv,
     }),
+    DatabaseModule,
     loggerModule(),
   ],
   //HTTP controllers register karna.

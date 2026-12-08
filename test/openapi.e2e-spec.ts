@@ -64,7 +64,17 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
   })
     .overrideProvider(ConfigService)
     .useValue({
-      get: (key: keyof AppConfig) => (key === 'NODE_ENV' ? nodeEnv : 3000),
+      get: (key: keyof AppConfig) => {
+        if (key === 'NODE_ENV') {
+          return nodeEnv;
+        }
+
+        if (key === 'DATABASE_URL') {
+          return 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
+        }
+
+        return 3000;
+      },
     } satisfies Pick<ConfigService<AppConfig, true>, 'get'>)
     .compile();
 
