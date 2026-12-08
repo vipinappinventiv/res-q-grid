@@ -1,4 +1,6 @@
 import { Logger } from '@nestjs/common';
+import { BOOTSTRAP_CONTEXT } from '../constants/app.constants';
+import { STARTUP_FAILURE_MESSAGE } from '../constants/messages.constants';
 
 export function handleStartupFailure(
   error: unknown,
@@ -9,7 +11,7 @@ export function handleStartupFailure(
   const message = startupErrorMessage(error);
   const stack = error instanceof Error ? error.stack : undefined;
 
-  Logger.error(message, stack, 'Bootstrap');
+  Logger.error(message, stack, BOOTSTRAP_CONTEXT);
   exit(1);
 }
 
@@ -22,5 +24,5 @@ function startupErrorMessage(error: unknown): string {
     return error;
   }
 
-  return 'Application failed to start';
+  return STARTUP_FAILURE_MESSAGE;
 }

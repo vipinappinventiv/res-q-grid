@@ -10,8 +10,11 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { isSafeRequestId, type RequestIdState } from '../request-id/request-id';
 import type { AppConfig, NodeEnv } from '../../config/env.validation';
-
-const UNEXPECTED_ERROR_MESSAGE = 'Internal server error';
+import {
+  REQUEST_FAILED_MESSAGE,
+  UNEXPECTED_ERROR_MESSAGE,
+  UNEXPECTED_FAILURE_LOG,
+} from '../../constants/messages.constants';
 
 export interface ErrorDetail {
   message: string;
@@ -113,7 +116,7 @@ function summary(
     return exception.message;
   }
 
-  return 'Request failed';
+  return REQUEST_FAILED_MESSAGE;
 }
 
 function unexpectedClientMessage(exception: unknown, nodeEnv: NodeEnv): string {
@@ -128,7 +131,7 @@ function logServerFailure(
   exception: unknown,
   requestId: string | undefined,
 ): void {
-  const detail = safeExceptionMessage(exception) ?? 'Unexpected failure';
+  const detail = safeExceptionMessage(exception) ?? UNEXPECTED_FAILURE_LOG;
 
   Logger.error(
     requestId === undefined ? detail : `${requestId} ${detail}`,

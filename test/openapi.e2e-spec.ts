@@ -6,6 +6,15 @@ import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { configureApp } from './../src/bootstrap/configure-app';
 import type { AppConfig, NodeEnv } from './../src/config/env.validation';
+import {
+  API_PREFIX,
+  DOCS_PATH,
+  LIVENESS_ROUTE,
+} from './../src/constants/api.constants';
+import {
+  API_RUNNING_SUMMARY,
+  PROCESS_LIVE_SUMMARY,
+} from './../src/constants/messages.constants';
 
 describe('OpenAPI (e2e)', () => {
   it('serves the UI and the spec outside production', async () => {
@@ -13,19 +22,19 @@ describe('OpenAPI (e2e)', () => {
 
     try {
       const spec = await request(app.getHttpServer())
-        .get('/docs-json')
+        .get(`/${DOCS_PATH}-json`)
         .expect(200)
         .expect('content-type', /json/);
 
-      expect(operationSummary(spec.text, '/api/v1')).toBe(
-        'Report that the API is running',
+      expect(operationSummary(spec.text, `/${API_PREFIX}`)).toBe(
+        API_RUNNING_SUMMARY,
       );
-      expect(operationSummary(spec.text, '/health/live')).toBe(
-        'Report that this process is up',
+      expect(operationSummary(spec.text, `/${LIVENESS_ROUTE}`)).toBe(
+        PROCESS_LIVE_SUMMARY,
       );
 
       await request(app.getHttpServer())
-        .get('/docs')
+        .get(`/${DOCS_PATH}`)
         .expect(200)
         .expect('content-type', /html/)
         .expect((response) => {
@@ -42,16 +51,22 @@ describe('OpenAPI (e2e)', () => {
     const app = await createApp('production');
 
     try {
-      await request(app.getHttpServer()).get('/docs').expect(404).expect({
-        success: false,
-        message: 'Cannot GET /docs',
-        errors: [],
-      });
-      await request(app.getHttpServer()).get('/docs-json').expect(404).expect({
-        success: false,
-        message: 'Cannot GET /docs-json',
-        errors: [],
-      });
+      await request(app.getHttpServer())
+        .get(`/${DOCS_PATH}`)
+        .expect(404)
+        .expect({
+          success: false,
+          message: `Cannot GET /${DOCS_PATH}`,
+          errors: [],
+        });
+      await request(app.getHttpServer())
+        .get(`/${DOCS_PATH}-json`)
+        .expect(404)
+        .expect({
+          success: false,
+          message: `Cannot GET /${DOCS_PATH}-json`,
+          errors: [],
+        });
     } finally {
       await app.close();
     }

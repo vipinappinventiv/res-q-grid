@@ -2,6 +2,8 @@ import { ExecutionContext, StreamableFile } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { lastValueFrom, of } from 'rxjs';
 import { Readable } from 'node:stream';
+import { APP_NAME } from '../../constants/app.constants';
+import { API_RUNNING_MESSAGE } from '../../constants/messages.constants';
 import {
   DEFAULT_SUCCESS_MESSAGE,
   RESPONSE_MESSAGE,
@@ -9,14 +11,14 @@ import {
 } from './response.interceptor';
 
 function statusHandler(): { name: string } {
-  return { name: 'ResQGrid' };
+  return { name: APP_NAME };
 }
 
 function plainHandler(): { name: string } {
-  return { name: 'ResQGrid' };
+  return { name: APP_NAME };
 }
 
-Reflect.defineMetadata(RESPONSE_MESSAGE, 'API is running', statusHandler);
+Reflect.defineMetadata(RESPONSE_MESSAGE, API_RUNNING_MESSAGE, statusHandler);
 
 describe('ResponseInterceptor', () => {
   const interceptor = new ResponseInterceptor(new Reflector());
@@ -25,13 +27,13 @@ describe('ResponseInterceptor', () => {
     await expect(
       lastValueFrom(
         interceptor.intercept(buildContext(statusHandler), {
-          handle: () => of({ name: 'ResQGrid' }),
+          handle: () => of({ name: APP_NAME }),
         }),
       ),
     ).resolves.toEqual({
       success: true,
-      message: 'API is running',
-      data: { name: 'ResQGrid' },
+      message: API_RUNNING_MESSAGE,
+      data: { name: APP_NAME },
     });
   });
 
@@ -39,13 +41,13 @@ describe('ResponseInterceptor', () => {
     await expect(
       lastValueFrom(
         interceptor.intercept(buildContext(plainHandler), {
-          handle: () => of({ name: 'ResQGrid' }),
+          handle: () => of({ name: APP_NAME }),
         }),
       ),
     ).resolves.toEqual({
       success: true,
       message: DEFAULT_SUCCESS_MESSAGE,
-      data: { name: 'ResQGrid' },
+      data: { name: APP_NAME },
     });
   });
 
@@ -65,10 +67,10 @@ describe('ResponseInterceptor', () => {
     await expect(
       lastValueFrom(
         interceptor.intercept(buildContext(plainHandler, true), {
-          handle: () => of({ name: 'ResQGrid' }),
+          handle: () => of({ name: APP_NAME }),
         }),
       ),
-    ).resolves.toEqual({ name: 'ResQGrid' });
+    ).resolves.toEqual({ name: APP_NAME });
   });
 });
 

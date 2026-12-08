@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { APP_NAME } from '../constants/app.constants';
 
 export interface AppStatus {
   name: string;
@@ -8,7 +9,7 @@ export interface AppStatus {
 export class AppService {
   getStatus(): AppStatus {
     return {
-      name: 'ResQGrid',
+      name: APP_NAME,
     };
   }
 }

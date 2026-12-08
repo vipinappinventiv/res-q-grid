@@ -1,4 +1,6 @@
 import { Logger } from '@nestjs/common';
+import { BOOTSTRAP_CONTEXT } from '../constants/app.constants';
+import { STARTUP_FAILURE_MESSAGE } from '../constants/messages.constants';
 import { handleStartupFailure } from './lifecycle';
 
 describe('handleStartupFailure', () => {
@@ -20,7 +22,7 @@ describe('handleStartupFailure', () => {
     expect(errorSpy).toHaveBeenCalledWith(
       'port in use',
       error.stack,
-      'Bootstrap',
+      BOOTSTRAP_CONTEXT,
     );
   });
 
@@ -36,7 +38,7 @@ describe('handleStartupFailure', () => {
     expect(errorSpy).toHaveBeenCalledWith(
       'listen failed',
       undefined,
-      'Bootstrap',
+      BOOTSTRAP_CONTEXT,
     );
   });
 
@@ -50,9 +52,9 @@ describe('handleStartupFailure', () => {
 
     expect(exit).toHaveBeenCalledWith(1);
     expect(errorSpy).toHaveBeenCalledWith(
-      'Application failed to start',
+      STARTUP_FAILURE_MESSAGE,
       undefined,
-      'Bootstrap',
+      BOOTSTRAP_CONTEXT,
     );
   });
 });

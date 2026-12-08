@@ -1,8 +1,12 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ResponseMessage } from '../common/response/response.interceptor';
+import {
+  PROCESS_LIVE_MESSAGE,
+  PROCESS_LIVE_SUMMARY,
+} from '../constants/messages.constants';
 
-export const LIVENESS_ROUTE = 'health/live';
+export { LIVENESS_ROUTE } from '../constants/api.constants';
 
 export interface Liveness {
   status: 'ok';
@@ -12,18 +16,18 @@ export interface Liveness {
 @Controller('health')
 export class HealthController {
   @Get('live')
-  @ApiOperation({ summary: 'Report that this process is up' })
+  @ApiOperation({ summary: PROCESS_LIVE_SUMMARY })
   @ApiOkResponse({
     description: 'The process is up. PostgreSQL and Redis are not checked.',
     schema: {
       example: {
         success: true,
-        message: 'Process is live',
+        message: PROCESS_LIVE_MESSAGE,
         data: { status: 'ok' },
       },
     },
   })
-  @ResponseMessage('Process is live')
+  @ResponseMessage(PROCESS_LIVE_MESSAGE)
   live(): Liveness {
     return { status: 'ok' };
   }

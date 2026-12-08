@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { APP_NAME } from '../constants/app.constants';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -22,7 +23,7 @@ describe('AppController', () => {
   describe('root', () => {
     it('returns the running API status', () => {
       expect(appController.getStatus()).toEqual({
-        name: 'ResQGrid',
+        name: APP_NAME,
       });
     });
   });

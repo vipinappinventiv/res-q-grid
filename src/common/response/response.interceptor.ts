@@ -8,13 +8,14 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable, map } from 'rxjs';
+import { DEFAULT_SUCCESS_MESSAGE } from '../../constants/messages.constants';
+
+export { DEFAULT_SUCCESS_MESSAGE };
 
 export const RESPONSE_MESSAGE = 'response_message';
 
 export const ResponseMessage = (message: string) =>
   SetMetadata(RESPONSE_MESSAGE, message);
-
-export const DEFAULT_SUCCESS_MESSAGE = 'Operation completed successfully';
 
 export interface SuccessResponse<T> {
   success: true;

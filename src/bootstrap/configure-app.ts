@@ -5,13 +5,20 @@ import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { requestIdMiddleware } from '../common/request-id/request-id';
 import type { AppConfig } from '../config/env.validation';
-import { LIVENESS_ROUTE } from '../health/health.controller';
-
-const DOCS_PATH = 'docs';
+import {
+  API_PREFIX,
+  DOCS_PATH,
+  LIVENESS_ROUTE,
+} from '../constants/api.constants';
+import {
+  APP_NAME,
+  OPENAPI_DESCRIPTION,
+  OPENAPI_VERSION,
+} from '../constants/app.constants';
 
 export function configureApp(app: INestApplication): void {
   app.use(requestIdMiddleware);
-  app.setGlobalPrefix('api/v1', {
+  app.setGlobalPrefix(API_PREFIX, {
     exclude: [{ path: LIVENESS_ROUTE, method: RequestMethod.GET }],
   });
   app.use(helmet());
@@ -42,9 +49,9 @@ function buildOpenApiDocument(app: INestApplication) {
   return SwaggerModule.createDocument(
     app,
     new DocumentBuilder()
-      .setTitle('ResQGrid')
-      .setDescription('Resource donation and recovery API.')
-      .setVersion('1')
+      .setTitle(APP_NAME)
+      .setDescription(OPENAPI_DESCRIPTION)
+      .setVersion(OPENAPI_VERSION)
       .build(),
   );
 }

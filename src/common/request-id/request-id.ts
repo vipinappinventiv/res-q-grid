@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
+import { REQUEST_ID_HEADER } from '../../constants/http.constants';
 
-export const REQUEST_ID_HEADER = 'x-request-id';
+export { REQUEST_ID_HEADER };
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -50,7 +51,7 @@ export function requestIdMiddleware(
 ): void {
   const requestId = requestIdFor(request);
   request.requestId = requestId;
-  response.setHeader('X-Request-Id', requestId);
+  response.setHeader(REQUEST_ID_HEADER, requestId);
   next();
 }
 

@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig, NodeEnv } from '../../config/env.validation';
+import {
+  UNEXPECTED_ERROR_MESSAGE,
+  UNEXPECTED_FAILURE_LOG,
+} from '../../constants/messages.constants';
 import { ResponseExceptionFilter } from './response-exception.filter';
 
 describe('ResponseExceptionFilter', () => {
@@ -83,7 +87,7 @@ describe('ResponseExceptionFilter', () => {
 
     expect(json).toHaveBeenCalledWith({
       success: false,
-      message: 'Internal server error',
+      message: UNEXPECTED_ERROR_MESSAGE,
       errors: [],
     });
     expect(errorSpy).toHaveBeenCalledWith(
@@ -100,12 +104,12 @@ describe('ResponseExceptionFilter', () => {
 
     expect(json).toHaveBeenCalledWith({
       success: false,
-      message: 'Internal server error',
+      message: UNEXPECTED_ERROR_MESSAGE,
       errors: [],
     });
     expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('secret');
     expect(errorSpy).toHaveBeenCalledWith(
-      'Unexpected failure',
+      UNEXPECTED_FAILURE_LOG,
       undefined,
       ResponseExceptionFilter.name,
     );

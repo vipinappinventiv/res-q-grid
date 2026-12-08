@@ -10,6 +10,7 @@ import { ResponseInterceptor } from './common/response/response.interceptor';
 import { requestIdFor } from './common/request-id/request-id';
 import { resolveEnvFilePath } from './config/env-file';
 import { validateEnv } from './config/env.validation';
+import { LOG_SOURCE } from './constants/app.constants';
 import { DatabaseModule } from './database/database.module';
 
 @Module({
@@ -46,10 +47,10 @@ function loggerModule() {
     pinoHttp: {
       redact: ['req.headers.authorization'],
       genReqId: (request) => requestIdFor(request),
-      customProps: (request) => ({
-        source: 'resqgrid-api',
+      customProps: () => ({
+        source: LOG_SOURCE,
       }),
-      customSuccessMessage: (request, response) =>
+      customSuccessMessage: (request) =>
         `${request.method} ${request.url} completed`,
     },
   });

@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { REQUEST_ID_HEADER } from '../../constants/http.constants';
 import { requestIdMiddleware, resolveRequestId } from './request-id';
 import type { RequestIdState } from './request-id';
 
@@ -42,7 +43,7 @@ describe('requestIdMiddleware', () => {
     );
 
     expect(request.requestId).toBe('pickup-42');
-    expect(setHeader).toHaveBeenCalledWith('X-Request-Id', 'pickup-42');
+    expect(setHeader).toHaveBeenCalledWith(REQUEST_ID_HEADER, 'pickup-42');
   });
 
   it('does not reuse an unsafe id already assigned to the request', () => {
@@ -56,6 +57,9 @@ describe('requestIdMiddleware', () => {
     );
 
     expect(request.requestId).not.toBe('bad id');
-    expect(setHeader).toHaveBeenCalledWith('X-Request-Id', request.requestId);
+    expect(setHeader).toHaveBeenCalledWith(
+      REQUEST_ID_HEADER,
+      request.requestId,
+    );
   });
 });

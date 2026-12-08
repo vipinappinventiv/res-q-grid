@@ -1,0 +1,3 @@
+export const DATABASE_POOL_MAX = 10;
+
+export const DATABASE_POOL_SHUTDOWN_TIMEOUT_SECONDS = 5;
