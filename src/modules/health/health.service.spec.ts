@@ -132,16 +132,13 @@ describe('HealthService', () => {
   });
 
   it('keeps ready true when only an optional check is down', async () => {
-    const database = createChecker('database', true, () =>
-      Promise.resolve('up'),
-    );
-    const optional = createChecker('objectStorage', false, () =>
-      Promise.resolve('down'),
-    );
-
     const service = new HealthService(
-      database as DatabaseHealthChecker,
-      optional as RedisHealthChecker,
+      createChecker('database', true, () =>
+        Promise.resolve('up'),
+      ) as DatabaseHealthChecker,
+      createChecker('objectStorage', false, () =>
+        Promise.resolve('down'),
+      ) as RedisHealthChecker,
     );
 
     await expect(service.check()).resolves.toEqual({

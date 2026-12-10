@@ -16,10 +16,11 @@ export const users = pgTable(
     passwordHash: text('password_hash').notNull(),
     platformRole: platformRoleEnum('platform_role').notNull().default('USER'),
     status: userStatusEnum('status').notNull().default('ACTIVE'),
-    phoneVerifiedAt: timestamp('phone_verified_at', {
+    otpVerifiedAt: timestamp('otp_verified_at', {
       withTimezone: true,
       mode: 'date',
     }),
+    profilePicUrl: text('profile_pic_url'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
       .notNull()
       .defaultNow(),
