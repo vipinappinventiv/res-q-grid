@@ -9,8 +9,9 @@ import {
 } from '../constants/database.constants';
 import { DATABASE_POOL_CLOSING_MESSAGE } from '../constants/messages.constants';
 import { PinoLogger } from 'nestjs-pino';
+import * as schema from './schema';
 
-export type Database = PostgresJsDatabase;
+export type Database = PostgresJsDatabase<typeof schema>;
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -25,7 +26,7 @@ export class DatabaseService implements OnModuleDestroy {
     this.sql = postgres(config.get('DATABASE_URL', { infer: true }), {
       max: DATABASE_POOL_MAX,
     });
-    this.db = drizzle(this.sql);
+    this.db = drizzle(this.sql, { schema });
   }
 
   async onModuleDestroy(): Promise<void> {

@@ -1,0 +1,31 @@
+import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { platformRoleEnum, userStatusEnum } from './enums';
+
+/**
+ * Application writes must set `updated_at` to now() on every update.
+ * Phone must be stored as E.164 before insert/update.
+ * Email must be stored lowercase before insert/update.
+ */
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    fullName: text('full_name').notNull(),
+    phone: text('phone').notNull().unique(),
+    email: text('email').notNull().unique(),
+    passwordHash: text('password_hash').notNull(),
+    platformRole: platformRoleEnum('platform_role').notNull().default('USER'),
+    status: userStatusEnum('status').notNull().default('ACTIVE'),
+    phoneVerifiedAt: timestamp('phone_verified_at', {
+      withTimezone: true,
+      mode: 'date',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index('users_platform_role_idx').on(table.platformRole)],
+);

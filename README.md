@@ -26,6 +26,14 @@ docker compose up -d
 
 `DATABASE_URL` in the sample files matches that container: `postgresql://resqgrid:resqgrid@localhost:5432/resqgrid`. The password is only for this local database. The API reads the URL at startup and opens a connection on the first query.
 
+Apply database migrations after the container is up:
+
+```bash
+npm run db:migrate
+```
+
+Identity tables use Drizzle. Any code that updates a row with `updated_at` must set that timestamp explicitly; there is no database trigger for it.
+
 ```bash
 npm run start:dev
 npm run start:qa
