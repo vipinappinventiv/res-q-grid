@@ -26,7 +26,7 @@ export interface ErrorResponse {
   success: false;
   message: string;
   errors: ErrorDetail[];
-  data?: unknown;
+  data?: HealthReport;
 }
 
 interface HttpErrorResponse {
