@@ -1,4 +1,8 @@
-import { RequestMethod, type INestApplication } from '@nestjs/common';
+import {
+  RequestMethod,
+  ValidationPipe,
+  type INestApplication,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
@@ -21,8 +25,17 @@ export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix(API_PREFIX, {
     exclude: [{ path: HEALTH_ROUTE, method: RequestMethod.GET }],
   });
+  app.useGlobalPipes(createValidationPipe());
   app.use(helmet());
   mountSwagger(app);
+}
+
+export function createValidationPipe(): ValidationPipe {
+  return new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  });
 }
 
 function mountSwagger(app: INestApplication): void {
