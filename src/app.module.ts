@@ -4,7 +4,6 @@ import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app/app.controller';
 import { AppService } from './app/app.service';
-import { HealthController } from './health/health.controller';
 import { ResponseExceptionFilter } from './common/response/response-exception.filter';
 import { ResponseInterceptor } from './common/response/response.interceptor';
 import { requestIdFor } from './common/request-id/request-id';
@@ -12,6 +11,8 @@ import { resolveEnvFilePath } from './config/env-file';
 import { validateEnv } from './config/env.validation';
 import { LOG_SOURCE } from './constants/app.constants';
 import { DatabaseModule } from './database/database.module';
+import { HealthModule } from './modules/health/health.module';
+import { RedisModule } from './redis/redis.module';
 
 @Module({
   //doosre modules ko application/module graph mein connect karna
@@ -23,10 +24,12 @@ import { DatabaseModule } from './database/database.module';
       validate: validateEnv,
     }),
     DatabaseModule,
+    RedisModule,
+    HealthModule,
     loggerModule(),
   ],
   //HTTP controllers register karna.
-  controllers: [AppController, HealthController],
+  controllers: [AppController],
   //current module ke providers register karna
   providers: [
     AppService,

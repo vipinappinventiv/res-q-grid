@@ -4,16 +4,39 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { configureApp } from './../src/bootstrap/configure-app';
 import { AppModule } from './../src/app.module';
-import { API_PREFIX, LIVENESS_ROUTE } from './../src/constants/api.constants';
+import { API_PREFIX, HEALTH_ROUTE } from './../src/constants/api.constants';
 import { APP_NAME } from './../src/constants/app.constants';
 import { REQUEST_ID_HEADER } from './../src/constants/http.constants';
 import {
   API_RUNNING_MESSAGE,
-  PROCESS_LIVE_MESSAGE,
+  HEALTH_CHECK_MESSAGE,
+  SERVICE_UNAVAILABLE_MESSAGE,
 } from './../src/constants/messages.constants';
+import { HealthService } from './../src/modules/health/health.service';
+import type { HealthReport } from './../src/modules/health/health.types';
 
 const GENERATED_REQUEST_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const healthyReport: HealthReport = {
+  status: 'ok',
+  ready: true,
+  checks: {
+    application: { status: 'up' },
+    database: { status: 'up' },
+    redis: { status: 'up' },
+  },
+};
+
+const unreadyReport: HealthReport = {
+  status: 'degraded',
+  ready: false,
+  checks: {
+    application: { status: 'up' },
+    database: { status: 'down' },
+    redis: { status: 'up' },
+  },
+};
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -21,7 +44,12 @@ describe('AppController (e2e)', () => {
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(HealthService)
+      .useValue({
+        check: jest.fn().mockResolvedValue(healthyReport),
+      })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     configureApp(app);
@@ -41,27 +69,35 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it(`GET /${LIVENESS_ROUTE} reports the process without the API prefix`, () => {
+  it(`GET /${HEALTH_ROUTE} reports health outside the API prefix`, () => {
     return request(app.getHttpServer())
-      .get(`/${LIVENESS_ROUTE}`)
+      .get(`/${HEALTH_ROUTE}`)
       .expect(200)
       .expect(REQUEST_ID_HEADER, GENERATED_REQUEST_ID)
       .expect({
         success: true,
-        message: PROCESS_LIVE_MESSAGE,
-        data: { status: 'ok' },
+        message: HEALTH_CHECK_MESSAGE,
+        data: healthyReport,
       });
   });
 
-  it(`GET /${API_PREFIX}/${LIVENESS_ROUTE} is not the liveness route`, () => {
+  it(`GET /${API_PREFIX}/${HEALTH_ROUTE} is not the health route`, () => {
     return request(app.getHttpServer())
-      .get(`/${API_PREFIX}/${LIVENESS_ROUTE}`)
+      .get(`/${API_PREFIX}/${HEALTH_ROUTE}`)
       .expect(404)
       .expect({
         success: false,
-        message: `Cannot GET /${API_PREFIX}/${LIVENESS_ROUTE}`,
+        message: `Cannot GET /${API_PREFIX}/${HEALTH_ROUTE}`,
         errors: [],
       });
+  });
+
+  it('GET /health/live is removed', () => {
+    return request(app.getHttpServer()).get('/health/live').expect(404).expect({
+      success: false,
+      message: 'Cannot GET /health/live',
+      errors: [],
+    });
   });
 
   it('/ (GET) is not an API route', () => {
@@ -114,5 +150,40 @@ describe('AppController (e2e)', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+});
+
+describe('GET /health when unready (e2e)', () => {
+  let app: INestApplication<App>;
+
+  beforeEach(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({
+        check: jest.fn().mockResolvedValue(unreadyReport),
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns HTTP 503 with the health report in data', () => {
+    return request(app.getHttpServer())
+      .get(`/${HEALTH_ROUTE}`)
+      .expect(503)
+      .expect({
+        success: false,
+        message: SERVICE_UNAVAILABLE_MESSAGE,
+        errors: [],
+        data: unreadyReport,
+      });
   });
 });

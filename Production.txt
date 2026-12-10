@@ -1,0 +1,128 @@
+1. ENV set up like port and server
+2. DB set up
+3. Drizzle and migration
+4. Docker set up
+5. Secret manager service
+
+
+
+
+Registeration 
+name , email , phone , password 
+fir otp verify 
+after otp verify status active kar denge pending verification se and phone verified at ko bhi save kar lenge
+
+How would you like to participate?
+Select the option that best describes your purpose.
+
+Individual / Household
+Donate resources from home or personally.
+
+Business / Food Organization
+Restaurant, hotel, grocery store, food business, event organizer.
+
+NGO / Shelter / Community Kitchen
+Receive resources and optionally donate resources.
+
+Transport Partner
+Provide transport and logistics services
+
+Collection Center
+Register a physical donation drop-off center.
+
+
+{
+  "success": true,
+  "data": {
+    "participation_types": [
+      {
+        "value": "HOUSEHOLD",
+        "label": "Individual / Household"
+      },
+      {
+        "value": "BUSINESS",
+        "label": "Business / Food Organization"
+      },
+      {
+        "value": "NGO",
+        "label": "NGO / Shelter / Community Kitchen"
+      },
+      {
+        "value": "TRANSPORT",
+        "label": "Transport Partner"
+      },
+      {
+        "value": "COLLECTION_CENTER",
+        "label": "Collection Center"
+      }
+    ],
+    "organization_types": {
+      "HOUSEHOLD": [
+        { "value": "HOUSEHOLD", "label": "Household" }
+      ],
+      "BUSINESS": [
+        { "value": "RESTAURANT", "label": "Restaurant" },
+        { "value": "HOTEL", "label": "Hotel" },
+        { "value": "GROCERY_STORE", "label": "Grocery Store" },
+        { "value": "FOOD_BUSINESS", "label": "Other Food Business" },
+        { "value": "EVENT_ORGANIZER", "label": "Event Organizer" },
+        { "value": "OTHER", "label": "Other" }
+      ],
+      "NGO": [
+        { "value": "NGO", "label": "NGO" },
+        { "value": "SHELTER", "label": "Shelter" },
+        { "value": "COMMUNITY_KITCHEN", "label": "Community Kitchen" }
+      ],
+      "TRANSPORT": [
+        { "value": "TRANSPORT_PROVIDER", "label": "Transport Provider" }
+      ],
+      "COLLECTION_CENTER": [
+        { "value": "COLLECTION_CENTER", "label": "Collection Center" }
+      ]
+    }
+  }
+}
+
+
+1. OTP Verification
+   
+   User ka phone verify hoga.
+2. Participation Selection Screen
+   
+   API call:
+   
+   GET /api/v1/organizations/types
+   
+   Response ke participation_types show honge.
+3. Business selected
+   
+   User selects:
+   
+   value: BUSINESS
+   
+   App response mein se organization_types.BUSINESS pick karegi.
+4. Business Type Selection
+   
+   Dropdown/list mein:
+   - Restaurant
+   - Hotel
+   - Grocery Store
+   - Other Food Business
+   - Event Organizer
+   - Other
+   Maan lo user RESTAURANT select karta hai.
+5. Organization Details Form
+   
+   User enter karega:
+   - Organization name
+   - Address
+   - City, State, PIN code
+   - Other required business details
+6. Create Organization API
+   
+   POST /api/v1/organizations
+   
+   Backend organization aur membership dono create karega.
+7. Verification Pending
+   
+   Business organization ka status PENDING_VERIFICATION hoga. Super Admin approval ke baad operational dashboard access milega.

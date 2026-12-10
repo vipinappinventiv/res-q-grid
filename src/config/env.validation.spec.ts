@@ -1,12 +1,14 @@
 import { validateEnv } from './env.validation';
 
 const databaseUrl = 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
+const redisUrl = 'redis://localhost:6379';
 
 function config(overrides: Record<string, unknown> = {}) {
   return {
     NODE_ENV: 'development',
     PORT: '3000',
     DATABASE_URL: databaseUrl,
+    REDIS_URL: redisUrl,
     ...overrides,
   };
 }
@@ -17,6 +19,7 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       PORT: 3000,
       DATABASE_URL: databaseUrl,
+      REDIS_URL: redisUrl,
     });
   });
 
@@ -25,6 +28,7 @@ describe('validateEnv', () => {
       NODE_ENV: 'qa',
       PORT: 3001,
       DATABASE_URL: databaseUrl,
+      REDIS_URL: redisUrl,
     });
   });
 
@@ -35,6 +39,7 @@ describe('validateEnv', () => {
       NODE_ENV: 'production',
       PORT: 3002,
       DATABASE_URL: databaseUrl,
+      REDIS_URL: redisUrl,
     });
   });
 
@@ -44,12 +49,19 @@ describe('validateEnv', () => {
     expect(validateEnv(config({ DATABASE_URL: url })).DATABASE_URL).toBe(url);
   });
 
+  it('accepts the rediss protocol', () => {
+    const url = 'rediss://:secret@redis.example:6379/0';
+
+    expect(validateEnv(config({ REDIS_URL: url })).REDIS_URL).toBe(url);
+  });
+
   it('rejects a missing configuration', () => {
     expect(() => validateEnv({})).toThrow(
       [
         'NODE_ENV must be development, qa, or production',
         'PORT must be an integer between 1 and 65535',
         'DATABASE_URL must be a postgresql URL',
+        'REDIS_URL must be a redis or rediss URL',
       ].join('\n'),
     );
   });
@@ -77,4 +89,15 @@ describe('validateEnv', () => {
       );
     },
   );
+
+  it.each([
+    '',
+    'http://localhost:6379',
+    'postgres://localhost:6379',
+    'not a url',
+  ])('rejects redis URL %j', (url) => {
+    expect(() => validateEnv(config({ REDIS_URL: url }))).toThrow(
+      'REDIS_URL must be a redis or rediss URL',
+    );
+  });
 });

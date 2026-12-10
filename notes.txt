@@ -1,4 +1,28 @@
 /**
+
+- @Injectable() — class ko NestJS ke DI system ke saath use karne layak banata hai.
+- providers: [] — NestJS ko batata hai ki is module mein kaun-kaun si classes ka instance manage karna hai.
+- constructor() — batata hai ki class ko kaunsi dependencies chahiye.
+
+
+@Injectable() ka matlab hai ki NestJS is class ko dependency injection ke through create/manage kar sakta hai.
+
+Lekin sirf @Injectable() likhne se NestJS automatically iska instance create nahi karta.
+
+Jab hum ise provider mein register karte hain:
+providers: [RedisHealthChecker]
+
+To NestJS ko instruction milta hai:
+RedisHealthChecker ka instance tum manage karo. Jab bhi kisi class ko iski dependency ho, use instance provide karo.
+
+Yaad rakho:
+- @Injectable() = class DI ke liye ready hai.
+- providers = NestJS ko class manage karne ke liye register karna.
+
+Jis class ka object NestJS manage kar raha hai, uske constructor mein tum koi injectable inject kar sakte ho.
+NestJS jis class ka object manage kar raha hai, uske constructor ki dependencies resolve kar sakta hai — provided those dependencies are available in its module scope.
+
+
  * 1. Provider (DI container mein register)
 - Provider ek class/value/factory ho sakta hai jise NestJS DI container manage karta hai
 - providers mein register karne par NestJS us provider ko manage karta hai.
@@ -18,6 +42,7 @@
 - exports decide karta hai ki apne module ke kaunse providers doosre modules ko available karne hain.
 
 
+
  app.get() ka kaam hai NestJS application ke andar registered
  kisi provider ka instance/object retrieve karna. like Logger, ConfigService, etc.
  LoggerModule and ConfigModule must be imported in AppModule
@@ -26,5 +51,76 @@
  app.get() retrieves their registered instances from the DI container.
  app.useLogger(app.get(PinoLogger));
 
+Provider register karne ka matlab hai NestJS ko batana ki instance kaise provide karna hai. Us instance ko consume kaun karega, ye alag baat hai.
+Normal service ko tum inject karte ho, jabki APP_FILTER aur APP_INTERCEPTOR jaise special providers ko NestJS framework khud consume karta hai.
+{
+  provide: APP_FILTER,
+  useClass: ResponseExceptionFilter,
+}
+Yahan tum NestJS ko ek special instruction de rahe ho:
+"N​estJS, ResponseExceptionFilter ka instance banao aur ise application ka global exception filter bana do."
+Ab NestJS khud is instance ko apne HTTP exception-handling mechanism mein register karta hai.
+Tumhe kahin ye likhne ki zaroorat nahi:
+constructor(
+  private readonly filter: ResponseExceptionFilter,
+) {}
+
+
+# Containers start
+docker compose up -d
+
+# Containers status
+docker compose ps
+
+# Logs
+docker compose logs -f redis
+
+# Stop containers
+docker compose down
+
+# Stop Redis
+docker compose stop redis
+
+# Start Redis
+docker compose start redis
+
+# Restart Redis
+docker compose restart redis
+
+# Redis status
+docker compose ps redis
+
+# Redis logs
+docker compose logs -f redis
+
+# Stop PostgreSQL
+docker compose stop postgres
+
+# Start PostgreSQL
+docker compose start postgres
+
+# Restart PostgreSQL
+docker compose restart postgres
+
+# PostgreSQL status
+docker compose ps postgres
+
+# PostgreSQL logs
+docker compose logs -f postgres
+
+# Stop both
+docker compose stop redis postgres
+
+# Start both
+docker compose start redis postgres
+
+# Restart both
+docker compose restart redis postgres
+
+
+#Generate Migration File 
+npm run db:generate
+#Migration apply karo
+npm run db:migrate
   
  */

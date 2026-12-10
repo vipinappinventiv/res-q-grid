@@ -7,7 +7,11 @@ import {
   DATABASE_POOL_MAX,
   DATABASE_POOL_SHUTDOWN_TIMEOUT_SECONDS,
 } from '../constants/database.constants';
-import { DATABASE_POOL_CLOSING_MESSAGE } from '../constants/messages.constants';
+import { HEALTH_CHECK_TIMEOUT_MS } from '../constants/health.constants';
+import {
+  DATABASE_PING_TIMEOUT_MESSAGE,
+  DATABASE_POOL_CLOSING_MESSAGE,
+} from '../constants/messages.constants';
 import { PinoLogger } from 'nestjs-pino';
 import * as schema from './schema';
 
@@ -27,6 +31,30 @@ export class DatabaseService implements OnModuleDestroy {
       max: DATABASE_POOL_MAX,
     });
     this.db = drizzle(this.sql, { schema });
+  }
+
+  async ping(): Promise<void> {
+    const query = this.sql`SELECT 1`;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    // Absorb a late cancel/reject so Promise.race does not leave an unhandled rejection.
+    void query.catch(() => undefined);
+
+    try {
+      await Promise.race([
+        query,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            query.cancel();
+            reject(new Error(DATABASE_PING_TIMEOUT_MESSAGE));
+          }, HEALTH_CHECK_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

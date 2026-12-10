@@ -7,10 +7,23 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig, NodeEnv } from '../../config/env.validation';
 import {
+  SERVICE_UNAVAILABLE_MESSAGE,
   UNEXPECTED_ERROR_MESSAGE,
   UNEXPECTED_FAILURE_LOG,
 } from '../../constants/messages.constants';
+import { HealthUnavailableException } from '../../modules/health/health-unavailable.exception';
+import type { HealthReport } from '../../modules/health/health.types';
 import { ResponseExceptionFilter } from './response-exception.filter';
+
+const unreadyReport: HealthReport = {
+  status: 'degraded',
+  ready: false,
+  checks: {
+    application: { status: 'up' },
+    database: { status: 'down' },
+    redis: { status: 'up' },
+  },
+};
 
 describe('ResponseExceptionFilter', () => {
   let errorSpy: jest.SpiedFunction<typeof Logger.error>;
@@ -33,6 +46,24 @@ describe('ResponseExceptionFilter', () => {
       success: false,
       message: 'Cannot GET /',
       errors: [],
+    });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('maps HealthUnavailableException to 503 with report data and does not log', () => {
+    const { host, status, json } = buildHost();
+
+    filterFor('development').catch(
+      new HealthUnavailableException(unreadyReport),
+      host,
+    );
+
+    expect(status).toHaveBeenCalledWith(503);
+    expect(json).toHaveBeenCalledWith({
+      success: false,
+      message: SERVICE_UNAVAILABLE_MESSAGE,
+      errors: [],
+      data: unreadyReport,
     });
     expect(errorSpy).not.toHaveBeenCalled();
   });

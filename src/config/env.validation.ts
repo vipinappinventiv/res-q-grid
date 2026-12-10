@@ -6,6 +6,7 @@ export interface AppConfig {
   NODE_ENV: NodeEnv;
   PORT: number;
   DATABASE_URL: string;
+  REDIS_URL: string;
 }
 
 const MIN_PORT = 1;
@@ -16,12 +17,14 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
   const nodeEnv = parseNodeEnv(config.NODE_ENV, errors);
   const port = parsePort(config.PORT, errors);
   const databaseUrl = parseDatabaseUrl(config.DATABASE_URL, errors);
+  const redisUrl = parseRedisUrl(config.REDIS_URL, errors);
 
   if (
     errors.length > 0 ||
     nodeEnv === undefined ||
     port === undefined ||
-    databaseUrl === undefined
+    databaseUrl === undefined ||
+    redisUrl === undefined
   ) {
     throw new Error(errors.join('\n'));
   }
@@ -30,6 +33,7 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     NODE_ENV: nodeEnv,
     PORT: port,
     DATABASE_URL: databaseUrl,
+    REDIS_URL: redisUrl,
   };
 }
 
@@ -74,6 +78,23 @@ function parseDatabaseUrl(
   }
 
   errors.push('DATABASE_URL must be a postgresql URL');
+  return undefined;
+}
+
+function parseRedisUrl(value: unknown, errors: string[]): string | undefined {
+  const url = typeof value === 'string' ? value.trim() : '';
+
+  try {
+    const protocol = new URL(url).protocol;
+
+    if (protocol === 'redis:' || protocol === 'rediss:') {
+      return url;
+    }
+  } catch {
+    // The message below covers a blank or unparseable value.
+  }
+
+  errors.push('REDIS_URL must be a redis or rediss URL');
   return undefined;
 }
 

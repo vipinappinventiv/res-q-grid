@@ -9,11 +9,11 @@ import type { AppConfig, NodeEnv } from './../src/config/env.validation';
 import {
   API_PREFIX,
   DOCS_PATH,
-  LIVENESS_ROUTE,
+  HEALTH_ROUTE,
 } from './../src/constants/api.constants';
 import {
   API_RUNNING_SUMMARY,
-  PROCESS_LIVE_SUMMARY,
+  HEALTH_CHECK_SUMMARY,
 } from './../src/constants/messages.constants';
 
 describe('OpenAPI (e2e)', () => {
@@ -29,8 +29,8 @@ describe('OpenAPI (e2e)', () => {
       expect(operationSummary(spec.text, `/${API_PREFIX}`)).toBe(
         API_RUNNING_SUMMARY,
       );
-      expect(operationSummary(spec.text, `/${LIVENESS_ROUTE}`)).toBe(
-        PROCESS_LIVE_SUMMARY,
+      expect(operationSummary(spec.text, `/${HEALTH_ROUTE}`)).toBe(
+        HEALTH_CHECK_SUMMARY,
       );
 
       await request(app.getHttpServer())
@@ -86,6 +86,10 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
 
         if (key === 'DATABASE_URL') {
           return 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
+        }
+
+        if (key === 'REDIS_URL') {
+          return 'redis://localhost:6379';
         }
 
         return 3000;

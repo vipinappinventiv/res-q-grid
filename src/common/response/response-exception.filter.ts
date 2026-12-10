@@ -15,6 +15,8 @@ import {
   UNEXPECTED_ERROR_MESSAGE,
   UNEXPECTED_FAILURE_LOG,
 } from '../../constants/messages.constants';
+import { HealthUnavailableException } from '../../modules/health/health-unavailable.exception';
+import type { HealthReport } from '../../modules/health/health.types';
 
 export interface ErrorDetail {
   message: string;
@@ -24,6 +26,7 @@ export interface ErrorResponse {
   success: false;
   message: string;
   errors: ErrorDetail[];
+  data?: unknown;
 }
 
 interface HttpErrorResponse {
@@ -54,7 +57,10 @@ export class ResponseExceptionFilter implements ExceptionFilter {
       this.config.get('NODE_ENV', { infer: true }),
     );
 
-    if (isServerFailure(resolved.status)) {
+    if (
+      isServerFailure(resolved.status) &&
+      !(exception instanceof HealthUnavailableException)
+    ) {
       logServerFailure(exception, requestId);
     }
 
@@ -89,19 +95,24 @@ function httpExceptionBody(exception: HttpException): ErrorResponse {
   const record = isRecord(raw) ? raw : undefined;
   const messages = readMessages(record === undefined ? raw : record.message);
 
-  if (messages !== undefined && messages.length > 1) {
-    return {
-      success: false,
-      message: summary(record, exception),
-      errors: messages.map((message) => ({ message })),
-    };
+  const body: ErrorResponse =
+    messages !== undefined && messages.length > 1
+      ? {
+          success: false,
+          message: summary(record, exception),
+          errors: messages.map((message) => ({ message })),
+        }
+      : {
+          success: false,
+          message: messages?.[0] ?? summary(record, exception),
+          errors: [],
+        };
+
+  if (exception instanceof HealthUnavailableException) {
+    body.data = exception.report;
   }
 
-  return {
-    success: false,
-    message: messages?.[0] ?? summary(record, exception),
-    errors: [],
-  };
+  return body;
 }
 
 function summary(

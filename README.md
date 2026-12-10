@@ -2,7 +2,7 @@
 
 Backend for the ResQGrid resource donation and recovery platform.
 
-This repository contains the API foundation and a local PostGIS database. Redis, authentication, and donation routes are not part of this step.
+This repository contains the API foundation with local PostGIS and Redis. Authentication and donation routes are not part of this step.
 
 ## Requirements
 
@@ -18,13 +18,15 @@ npm run start:dev
 
 `NODE_ENV` selects the file: `.env.development`, `.env.qa`, or `.env.production`. Those files stay on your machine. `.env.example` is the committed list of names. A variable already set in the shell overrides the file.
 
-Local PostgreSQL with PostGIS:
+Local PostgreSQL with PostGIS and Redis:
 
 ```bash
 docker compose up -d
 ```
 
-`DATABASE_URL` in the sample files matches that container: `postgresql://resqgrid:resqgrid@localhost:5432/resqgrid`. The password is only for this local database. The API reads the URL at startup and opens a connection on the first query.
+`DATABASE_URL` in the sample files matches the Postgres container: `postgresql://resqgrid:resqgrid@localhost:5432/resqgrid`. The password is only for this local database. The API reads the URL at startup and opens a connection on the first query.
+
+For local development, `REDIS_URL=redis://localhost:6379` matches the Compose Redis service. From another Compose service on the same network, use `redis://redis:6379`. QA and production must supply `REDIS_URL` through environment variables or secrets (`redis://` or `rediss://`); those env files are gitignored and must not hardcode localhost or credentials. Shell/OS env overrides the file when both are set.
 
 Apply database migrations after the container is up:
 
@@ -60,18 +62,50 @@ Expected success response:
 }
 ```
 
-`GET /health/live` stays outside the API prefix. A deployment platform uses it to check that this process is up. It does not check PostgreSQL or Redis.
+`GET /health` stays outside the API prefix. It checks the application process, PostgreSQL, and Redis. Today those three checks are all required.
+
+In the health `data` payload, `status` and `ready` mean different things:
+
+- `status` is `"ok"` when every check is up, and `"degraded"` when any check is down.
+- `ready` is `true` when every **required** check is up. An optional check that is down leaves `ready` true and sets `status` to `"degraded"`.
+- HTTP **200** when `ready` is true (all required checks up), even if an optional check is down.
+- HTTP **503** when `ready` is false (any required check is down). The error body includes the same safe health report under `data` (no hosts, URLs, or credentials).
 
 ```bash
-curl http://localhost:3000/health/live
+curl http://localhost:3000/health
 ```
 
 ```json
 {
   "success": true,
-  "message": "Process is live",
+  "message": "Health check completed",
   "data": {
-    "status": "ok"
+    "status": "ok",
+    "ready": true,
+    "checks": {
+      "application": { "status": "up" },
+      "database": { "status": "up" },
+      "redis": { "status": "up" }
+    }
+  }
+}
+```
+
+Example when a required dependency is down (HTTP 503):
+
+```json
+{
+  "success": false,
+  "message": "Service unavailable",
+  "errors": [],
+  "data": {
+    "status": "degraded",
+    "ready": false,
+    "checks": {
+      "application": { "status": "up" },
+      "database": { "status": "down" },
+      "redis": { "status": "up" }
+    }
   }
 }
 ```

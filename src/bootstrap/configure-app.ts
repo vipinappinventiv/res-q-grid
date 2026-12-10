@@ -8,7 +8,7 @@ import type { AppConfig } from '../config/env.validation';
 import {
   API_PREFIX,
   DOCS_PATH,
-  LIVENESS_ROUTE,
+  HEALTH_ROUTE,
 } from '../constants/api.constants';
 import {
   APP_NAME,
@@ -19,7 +19,7 @@ import {
 export function configureApp(app: INestApplication): void {
   app.use(requestIdMiddleware);
   app.setGlobalPrefix(API_PREFIX, {
-    exclude: [{ path: LIVENESS_ROUTE, method: RequestMethod.GET }],
+    exclude: [{ path: HEALTH_ROUTE, method: RequestMethod.GET }],
   });
   app.use(helmet());
   mountSwagger(app);
