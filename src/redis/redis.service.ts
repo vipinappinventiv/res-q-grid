@@ -83,6 +83,27 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  async get(key: string): Promise<string | null> {
+    return this.client.get(key);
+  }
+
+  /** SET with EX — expiry is required so keys cannot be stored permanently by accident. */
+  async set(key: string, value: string, ttlSeconds: number): Promise<'OK'> {
+    return this.client.set(key, value, 'EX', ttlSeconds);
+  }
+
+  async del(key: string): Promise<number> {
+    return this.client.del(key);
+  }
+
+  async eval(
+    script: string,
+    keys: readonly string[],
+    args: readonly (string | number)[] = [],
+  ): Promise<unknown> {
+    return this.client.eval(script, keys.length, ...keys, ...args);
+  }
+
   async onModuleDestroy(): Promise<void> {
     this.logger.info(REDIS_CLOSING_MESSAGE);
 

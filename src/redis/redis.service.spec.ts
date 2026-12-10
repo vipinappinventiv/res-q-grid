@@ -23,6 +23,10 @@ type MockRedisClient = {
   status: string;
   on: jest.Mock;
   ping: jest.Mock;
+  get: jest.Mock;
+  set: jest.Mock;
+  del: jest.Mock;
+  eval: jest.Mock;
   quit: jest.Mock;
   disconnect: jest.Mock;
 };
@@ -64,6 +68,10 @@ describe('RedisService', () => {
         }
       }),
       ping: jest.fn(),
+      get: jest.fn(),
+      set: jest.fn(),
+      del: jest.fn(),
+      eval: jest.fn(),
       quit: jest.fn(),
       disconnect: jest.fn(),
     };
@@ -152,6 +160,86 @@ describe('RedisService', () => {
     await jest.advanceTimersByTimeAsync(REDIS_COMMAND_TIMEOUT_MS);
 
     await expectation;
+  });
+
+  it('get returns the value from ioredis', async () => {
+    mockClient.get.mockResolvedValue('stored');
+
+    await expect(service.get('otp:user-1')).resolves.toBe('stored');
+    expect(mockClient.get).toHaveBeenCalledWith('otp:user-1');
+  });
+
+  it('get returns null when the key is missing', async () => {
+    mockClient.get.mockResolvedValue(null);
+
+    await expect(service.get('otp:missing')).resolves.toBeNull();
+  });
+
+  it('get propagates Redis errors', async () => {
+    mockClient.get.mockRejectedValue(new Error('READONLY'));
+
+    await expect(service.get('otp:user-1')).rejects.toThrow('READONLY');
+  });
+
+  it('set stores a value with EX expiry seconds', async () => {
+    mockClient.set.mockResolvedValue('OK');
+
+    await expect(service.set('otp:user-1', 'hashed', 60)).resolves.toBe('OK');
+    expect(mockClient.set).toHaveBeenCalledWith(
+      'otp:user-1',
+      'hashed',
+      'EX',
+      60,
+    );
+  });
+
+  it('set propagates Redis errors', async () => {
+    mockClient.set.mockRejectedValue(new Error('OOM'));
+
+    await expect(service.set('otp:user-1', 'hashed', 60)).rejects.toThrow(
+      'OOM',
+    );
+  });
+
+  it('del deletes a key and returns the removed count', async () => {
+    mockClient.del.mockResolvedValue(1);
+
+    await expect(service.del('otp:user-1')).resolves.toBe(1);
+    expect(mockClient.del).toHaveBeenCalledWith('otp:user-1');
+  });
+
+  it('del propagates Redis errors', async () => {
+    mockClient.del.mockRejectedValue(new Error('LOADING'));
+
+    await expect(service.del('otp:user-1')).rejects.toThrow('LOADING');
+  });
+
+  it('eval runs a script with numkeys, keys, and args', async () => {
+    mockClient.eval.mockResolvedValue(1);
+
+    await expect(
+      service.eval('return ARGV[1]', ['otp:user-1'], ['token', 5]),
+    ).resolves.toBe(1);
+    expect(mockClient.eval).toHaveBeenCalledWith(
+      'return ARGV[1]',
+      1,
+      'otp:user-1',
+      'token',
+      5,
+    );
+  });
+
+  it('eval supports scripts with no keys or args', async () => {
+    mockClient.eval.mockResolvedValue('ok');
+
+    await expect(service.eval('return "ok"', [])).resolves.toBe('ok');
+    expect(mockClient.eval).toHaveBeenCalledWith('return "ok"', 0);
+  });
+
+  it('eval propagates Redis errors', async () => {
+    mockClient.eval.mockRejectedValue(new Error('NOSCRIPT'));
+
+    await expect(service.eval('return 1', [], [])).rejects.toThrow('NOSCRIPT');
   });
 
   it('closes with quit when shutdown finishes in time', async () => {
