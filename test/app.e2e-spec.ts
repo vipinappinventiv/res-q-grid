@@ -5,6 +5,7 @@ import {
   INestApplication,
   Logger,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -23,6 +24,8 @@ import {
   RESEND_OTP_SUCCESS_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
   VALIDATION_FAILED_MESSAGE,
+  VERIFY_OTP_INVALID_MESSAGE,
+  VERIFY_OTP_SUCCESS_MESSAGE,
 } from './../src/constants/messages.constants';
 import { AuthService } from './../src/modules/auth/auth.service';
 import { HealthService } from './../src/modules/health/health.service';
@@ -422,6 +425,116 @@ describe('POST /api/v1/auth/resend-otp (e2e)', () => {
           message: OTP_RESEND_COOLDOWN_MESSAGE,
           errors: [],
           path: resendPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+});
+
+describe('POST /api/v1/auth/verify-otp (e2e)', () => {
+  let app: INestApplication<App>;
+  let verifyMock: jest.Mock;
+
+  const verifyPath = `/${API_PREFIX}/auth/verify-otp`;
+
+  beforeEach(async () => {
+    verifyMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ verifyOtp: verifyMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns the session success envelope without sensitive fields', () => {
+    verifyMock.mockResolvedValueOnce({
+      sessionToken: 'opaque-session-token',
+      expiresAt: new Date('2027-01-10T14:18:10.899Z'),
+      user: {
+        id: '11111111-1111-4111-8111-111111111111',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-12-11T14:18:10.899Z'),
+      },
+    });
+
+    return request(app.getHttpServer())
+      .post(verifyPath)
+      .send({ email: 'ada@example.com', otp: '004281' })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: VERIFY_OTP_SUCCESS_MESSAGE,
+          data: {
+            sessionToken: 'opaque-session-token',
+            expiresAt: '2027-01-10T14:18:10.899Z',
+            user: {
+              id: '11111111-1111-4111-8111-111111111111',
+              fullName: 'Ada Lovelace',
+              email: 'ada@example.com',
+              phone: '+14155552671',
+              platformRole: 'USER',
+              status: 'ACTIVE',
+              otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+            },
+          },
+        });
+        expect(JSON.stringify(response.body)).not.toContain('passwordHash');
+        expect(JSON.stringify(response.body)).not.toContain('tokenHash');
+      });
+  });
+
+  it('returns 401 for invalid OTP', () => {
+    verifyMock.mockRejectedValueOnce(
+      new UnauthorizedException(VERIFY_OTP_INVALID_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(verifyPath)
+      .send({ email: 'ada@example.com', otp: '000000' })
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: VERIFY_OTP_INVALID_MESSAGE,
+          errors: [],
+          path: verifyPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 400 when OTP format is invalid', () => {
+    return request(app.getHttpServer())
+      .post(verifyPath)
+      .send({ email: 'ada@example.com', otp: '12ab' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 400,
+          success: false,
+          message: VALIDATION_FAILED_MESSAGE,
+          errors: expect.arrayContaining([
+            expect.stringMatching(/otp/i) as unknown,
+          ]) as unknown,
+          path: verifyPath,
           timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
         });
       });

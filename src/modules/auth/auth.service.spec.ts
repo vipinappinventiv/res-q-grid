@@ -2,8 +2,12 @@ import {
   HttpException,
   HttpStatus,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
+import { hashSessionToken } from '../../common/session/session-token';
+import type { AppConfig } from '../../config/env.validation';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   OTP_RESEND_COOLDOWN_MESSAGE,
@@ -12,13 +16,26 @@ import {
   REGISTER_EMAIL_EXISTS_MESSAGE,
   REGISTER_IDENTITY_CONFLICT_MESSAGE,
   REGISTER_PHONE_EXISTS_MESSAGE,
+  VERIFY_OTP_INVALID_MESSAGE,
 } from '../../constants/messages.constants';
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
+import { SESSION_TTL_SECONDS_DEFAULT } from '../../constants/session.constants';
 import { DatabaseService } from '../../database/database.service';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
 import { AuthService } from './auth.service';
 import type { RegisterDto } from './dto/register.dto';
+
+type TestUser = {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  passwordHash: string;
+  platformRole: 'USER' | 'SUPER_ADMIN';
+  status: 'ACTIVE' | 'SUSPENDED';
+  otpVerifiedAt: Date | null;
+};
 
 describe('AuthService', () => {
   const dto: RegisterDto = {
@@ -34,32 +51,35 @@ describe('AuthService', () => {
     phone: '+14155552671',
   };
 
-  let rows: Array<{
-    id: string;
-    fullName: string;
-    email: string;
-    phone: string;
-    passwordHash: string;
-    otpVerifiedAt: Date | null;
-  }>;
+  const verifyDto = {
+    email: '  Ada@Example.COM ',
+    otp: '004281',
+  };
+
+  let rows: TestUser[];
+  let sessions: Array<Record<string, unknown>>;
   let insertValues: Record<string, unknown> | undefined;
   let updateSet: Record<string, unknown> | undefined;
   let insertShouldFailWithUnique: boolean;
+  let transactionShouldFail: boolean;
   let database: { db: Record<string, jest.Mock> };
   let otp: {
     issue: jest.Mock;
     clear: jest.Mock;
     acquireResendCooldown: jest.Mock;
     clearResendCooldown: jest.Mock;
+    verifyAndConsume: jest.Mock;
   };
   let email: { sendRegistrationOtp: jest.Mock };
   let service: AuthService;
 
   beforeEach(() => {
     rows = [];
+    sessions = [];
     insertValues = undefined;
     updateSet = undefined;
     insertShouldFailWithUnique = false;
+    transactionShouldFail = false;
 
     database = {
       db: {
@@ -89,12 +109,14 @@ describe('AuthService', () => {
                   return Promise.reject(error);
                 }
 
-                const created = {
+                const created: TestUser = {
                   id: 'user-new',
                   fullName: String(values.fullName),
                   email: String(values.email),
                   phone: String(values.phone),
                   passwordHash: String(values.passwordHash),
+                  platformRole: 'USER',
+                  status: 'ACTIVE',
                   otpVerifiedAt: null,
                 };
                 rows.push(created);
@@ -120,6 +142,56 @@ describe('AuthService', () => {
             };
           }),
         })),
+        transaction: jest.fn(
+          async (
+            callback: (tx: Record<string, jest.Mock>) => Promise<unknown>,
+          ) => {
+            if (transactionShouldFail) {
+              throw new Error('transaction failed');
+            }
+
+            const tx = {
+              update: jest.fn(() => ({
+                set: jest.fn((values: Record<string, unknown>) => ({
+                  where: jest.fn(() => ({
+                    returning: jest.fn(() => {
+                      const target = rows.find(
+                        (row) =>
+                          row.email === normalized.email &&
+                          row.otpVerifiedAt === null,
+                      );
+
+                      if (target === undefined) {
+                        return Promise.resolve([]);
+                      }
+
+                      target.otpVerifiedAt = values.otpVerifiedAt as Date;
+                      return Promise.resolve([
+                        {
+                          id: target.id,
+                          fullName: target.fullName,
+                          email: target.email,
+                          phone: target.phone,
+                          platformRole: target.platformRole,
+                          status: target.status,
+                          otpVerifiedAt: target.otpVerifiedAt,
+                        },
+                      ]);
+                    }),
+                  })),
+                })),
+              })),
+              insert: jest.fn(() => ({
+                values: jest.fn((values: Record<string, unknown>) => {
+                  sessions.push(values);
+                  return Promise.resolve(undefined);
+                }),
+              })),
+            };
+
+            return callback(tx);
+          },
+        ),
       },
     };
 
@@ -128,16 +200,28 @@ describe('AuthService', () => {
       clear: jest.fn().mockResolvedValue(undefined),
       acquireResendCooldown: jest.fn().mockResolvedValue(true),
       clearResendCooldown: jest.fn().mockResolvedValue(undefined),
+      verifyAndConsume: jest.fn().mockResolvedValue(true),
     };
 
     email = {
       sendRegistrationOtp: jest.fn().mockResolvedValue(undefined),
     };
 
+    const config = {
+      get: (key: keyof AppConfig) => {
+        if (key === 'SESSION_TTL_SECONDS') {
+          return SESSION_TTL_SECONDS_DEFAULT;
+        }
+
+        throw new Error(`unexpected config key: ${String(key)}`);
+      },
+    } as unknown as ConfigService<AppConfig, true>;
+
     service = new AuthService(
       database as unknown as DatabaseService,
       otp as unknown as OtpService,
       email as unknown as EmailService,
+      config,
     );
   });
 
@@ -193,6 +277,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'old-hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
 
@@ -223,6 +309,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
       });
 
@@ -241,6 +329,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: '+19999999999',
         passwordHash: 'hash-a',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
 
@@ -258,6 +348,8 @@ describe('AuthService', () => {
         email: 'other@example.com',
         phone: normalized.phone,
         passwordHash: 'hash-b',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
 
@@ -276,6 +368,8 @@ describe('AuthService', () => {
           email: normalized.email,
           phone: '+19999999999',
           passwordHash: 'hash-a',
+          platformRole: 'USER',
+          status: 'ACTIVE',
           otpVerifiedAt: null,
         },
         {
@@ -284,6 +378,8 @@ describe('AuthService', () => {
           email: 'other@example.com',
           phone: normalized.phone,
           passwordHash: 'hash-b',
+          platformRole: 'USER',
+          status: 'ACTIVE',
           otpVerifiedAt: null,
         },
       );
@@ -327,6 +423,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'old-hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
 
@@ -352,6 +450,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
       });
       await expect(service.register(dto)).rejects.toMatchObject({
@@ -366,6 +466,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: '+19999999999',
         passwordHash: 'hash-a',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
       await expect(service.register(dto)).rejects.toMatchObject({
@@ -380,6 +482,8 @@ describe('AuthService', () => {
         email: 'other@example.com',
         phone: normalized.phone,
         passwordHash: 'hash-b',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
       await expect(service.register(dto)).rejects.toMatchObject({
@@ -395,6 +499,8 @@ describe('AuthService', () => {
           email: normalized.email,
           phone: '+19999999999',
           passwordHash: 'hash-a',
+          platformRole: 'USER',
+          status: 'ACTIVE',
           otpVerifiedAt: null,
         },
         {
@@ -403,6 +509,8 @@ describe('AuthService', () => {
           email: 'other@example.com',
           phone: normalized.phone,
           passwordHash: 'hash-b',
+          platformRole: 'USER',
+          status: 'ACTIVE',
           otpVerifiedAt: null,
         },
       );
@@ -439,6 +547,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
 
@@ -477,6 +587,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
       });
 
@@ -496,6 +608,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
       otp.acquireResendCooldown.mockResolvedValue(false);
@@ -517,6 +631,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
       email.sendRegistrationOtp.mockRejectedValue(
@@ -544,6 +660,8 @@ describe('AuthService', () => {
         email: normalized.email,
         phone: normalized.phone,
         passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
         otpVerifiedAt: null,
       });
 
@@ -577,6 +695,169 @@ describe('AuthService', () => {
       }
       expect(otp.issue).toHaveBeenCalledTimes(1);
       expect(email.sendRegistrationOtp).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('verifyOtp', () => {
+    function pushPendingUser(): void {
+      rows.push({
+        id: 'user-pending',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: null,
+      });
+    }
+
+    it('verifies OTP, stores only the session hash, and returns the opaque token', async () => {
+      pushPendingUser();
+      const before = Date.now();
+
+      const result = await service.verifyOtp(verifyDto);
+
+      const after = Date.now();
+      expect(otp.verifyAndConsume).toHaveBeenCalledWith(
+        'user-pending',
+        OTP_PURPOSE_REGISTRATION,
+        '004281',
+      );
+      expect(result.sessionToken).toEqual(expect.any(String));
+      expect(result.sessionToken.length).toBeGreaterThan(20);
+      expect(result.user.id).toBe('user-pending');
+      expect(result.user.fullName).toBe(normalized.fullName);
+      expect(result.user.email).toBe(normalized.email);
+      expect(result.user.phone).toBe(normalized.phone);
+      expect(result.user.platformRole).toBe('USER');
+      expect(result.user.status).toBe('ACTIVE');
+      expect(result.user.otpVerifiedAt).toBeInstanceOf(Date);
+      expect(result.user).not.toHaveProperty('passwordHash');
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]?.userId).toBe('user-pending');
+      expect(sessions[0]?.tokenHash).toBe(
+        hashSessionToken(result.sessionToken),
+      );
+      expect(sessions[0]?.expiresAt).toBeInstanceOf(Date);
+      expect(sessions[0]?.tokenHash).not.toBe(result.sessionToken);
+      expect(JSON.stringify(sessions[0])).not.toContain(result.sessionToken);
+
+      const expiresAt = result.expiresAt.getTime();
+      expect(expiresAt).toBeGreaterThanOrEqual(
+        before + SESSION_TTL_SECONDS_DEFAULT * 1000,
+      );
+      expect(expiresAt).toBeLessThanOrEqual(
+        after + SESSION_TTL_SECONDS_DEFAULT * 1000,
+      );
+      expect(rows[0]?.otpVerifiedAt).toBeInstanceOf(Date);
+    });
+
+    it('rejects an invalid OTP without creating a session', async () => {
+      pushPendingUser();
+      otp.verifyAndConsume.mockResolvedValue(false);
+
+      await expect(service.verifyOtp(verifyDto)).rejects.toMatchObject({
+        message: VERIFY_OTP_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(database.db.transaction).not.toHaveBeenCalled();
+      expect(sessions).toHaveLength(0);
+      expect(rows[0]?.otpVerifiedAt).toBeNull();
+    });
+
+    it('rejects an expired or missing OTP the same way as invalid', async () => {
+      pushPendingUser();
+      otp.verifyAndConsume.mockResolvedValue(false);
+
+      await expect(
+        service.verifyOtp({ email: normalized.email, otp: '000000' }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('rejects an already verified user without consuming OTP', async () => {
+      rows.push({
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+
+      await expect(service.verifyOtp(verifyDto)).rejects.toMatchObject({
+        message: VERIFY_OTP_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(otp.verifyAndConsume).not.toHaveBeenCalled();
+      expect(database.db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown email without creating a session', async () => {
+      await expect(service.verifyOtp(verifyDto)).rejects.toMatchObject({
+        message: VERIFY_OTP_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(otp.verifyAndConsume).not.toHaveBeenCalled();
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('propagates a transaction failure after OTP consumption', async () => {
+      pushPendingUser();
+      transactionShouldFail = true;
+
+      await expect(service.verifyOtp(verifyDto)).rejects.toThrow(
+        'transaction failed',
+      );
+      expect(otp.verifyAndConsume).toHaveBeenCalledTimes(1);
+      expect(sessions).toHaveLength(0);
+      expect(rows[0]?.otpVerifiedAt).toBeNull();
+    });
+
+    it('allows only one concurrent verification to create a session', async () => {
+      pushPendingUser();
+
+      let consumed = false;
+      otp.verifyAndConsume.mockImplementation(() => {
+        if (consumed) {
+          return Promise.resolve(false);
+        }
+        consumed = true;
+        return Promise.resolve(true);
+      });
+
+      const results = await Promise.allSettled([
+        service.verifyOtp(verifyDto),
+        service.verifyOtp(verifyDto),
+      ]);
+
+      const fulfilled = results.filter(
+        (result) => result.status === 'fulfilled',
+      );
+      const rejected = results.filter((result) => result.status === 'rejected');
+
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(sessions).toHaveLength(1);
+      expect(otp.verifyAndConsume).toHaveBeenCalledTimes(2);
+      if (rejected[0]?.status === 'rejected') {
+        expect(rejected[0].reason).toBeInstanceOf(UnauthorizedException);
+      }
+    });
+
+    it('rejects a second verification when the user is already verified in the transaction', async () => {
+      pushPendingUser();
+      otp.verifyAndConsume.mockResolvedValue(true);
+
+      await service.verifyOtp(verifyDto);
+      await expect(service.verifyOtp(verifyDto)).rejects.toMatchObject({
+        message: VERIFY_OTP_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(sessions).toHaveLength(1);
     });
   });
 });

@@ -70,3 +70,12 @@ export const RESEND_OTP_SUCCESS_MESSAGE =
 
 export const OTP_RESEND_COOLDOWN_MESSAGE =
   'Please wait before requesting another verification code.';
+
+export const VERIFY_OTP_SUMMARY =
+  'Verify the registration OTP and create an authenticated session';
+
+export const VERIFY_OTP_SUCCESS_MESSAGE =
+  'Email verified successfully. You are now signed in.';
+
+export const VERIFY_OTP_INVALID_MESSAGE =
+  'Invalid or expired verification code.';

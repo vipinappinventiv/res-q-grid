@@ -1,4 +1,8 @@
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
+import {
+  SESSION_TTL_SECONDS_DEFAULT,
+  SESSION_TTL_SECONDS_MIN,
+} from '../constants/session.constants';
 
 const NODE_ENVS = ['development', 'qa', 'production'] as const;
 
@@ -12,6 +16,7 @@ export interface AppConfig {
   OTP_HASH_SECRET: string;
   RESEND_API_KEY: string;
   RESEND_FROM_EMAIL: string;
+  SESSION_TTL_SECONDS: number;
 }
 
 const MIN_PORT = 1;
@@ -29,6 +34,10 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     config.RESEND_FROM_EMAIL,
     errors,
   );
+  const sessionTtlSeconds = parseSessionTtlSeconds(
+    config.SESSION_TTL_SECONDS,
+    errors,
+  );
 
   if (
     errors.length > 0 ||
@@ -38,7 +47,8 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     redisUrl === undefined ||
     otpHashSecret === undefined ||
     resendApiKey === undefined ||
-    resendFromEmail === undefined
+    resendFromEmail === undefined ||
+    sessionTtlSeconds === undefined
   ) {
     throw new Error(errors.join('\n'));
   }
@@ -51,6 +61,7 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     OTP_HASH_SECRET: otpHashSecret,
     RESEND_API_KEY: resendApiKey,
     RESEND_FROM_EMAIL: resendFromEmail,
+    SESSION_TTL_SECONDS: sessionTtlSeconds,
   };
 }
 
@@ -163,6 +174,31 @@ function parseResendFromEmail(
 
   errors.push(
     'RESEND_FROM_EMAIL must be an email or "Name <email@example.com>"',
+  );
+  return undefined;
+}
+
+function parseSessionTtlSeconds(
+  value: unknown,
+  errors: string[],
+): number | undefined {
+  if (value === undefined || value === null || value === '') {
+    return SESSION_TTL_SECONDS_DEFAULT;
+  }
+
+  const ttl =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+$/.test(value.trim())
+        ? Number(value.trim())
+        : null;
+
+  if (ttl !== null && Number.isInteger(ttl) && ttl >= SESSION_TTL_SECONDS_MIN) {
+    return ttl;
+  }
+
+  errors.push(
+    `SESSION_TTL_SECONDS must be an integer >= ${SESSION_TTL_SECONDS_MIN}`,
   );
   return undefined;
 }

@@ -4,16 +4,23 @@ import {
   HttpStatus,
   Injectable,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
-import { eq, or } from 'drizzle-orm';
+import { ConfigService } from '@nestjs/config';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import {
   normalizeEmail,
   normalizeFullName,
   normalizePhone,
 } from '../../common/identity/normalize';
 import { hashPassword } from '../../common/password/password';
+import {
+  generateSessionToken,
+  hashSessionToken,
+} from '../../common/session/session-token';
+import type { AppConfig } from '../../config/env.validation';
 import { DatabaseService } from '../../database/database.service';
-import { users } from '../../database/schema';
+import { sessions, users } from '../../database/schema';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   OTP_RESEND_COOLDOWN_MESSAGE,
@@ -23,12 +30,16 @@ import {
   REGISTER_EMAIL_EXISTS_MESSAGE,
   REGISTER_IDENTITY_CONFLICT_MESSAGE,
   REGISTER_PHONE_EXISTS_MESSAGE,
+  VERIFY_OTP_INVALID_MESSAGE,
 } from '../../constants/messages.constants';
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
 import type { RegisterDto } from './dto/register.dto';
 import type { ResendOtpDto } from './dto/resend-otp.dto';
+import type { VerifyOtpDto } from './dto/verify-otp.dto';
+
+type UserRow = typeof users.$inferSelect;
 
 export interface RegisterResult {
   registrationStatus: 'pending_otp';
@@ -39,15 +50,34 @@ export interface ResendOtpResult {
   email: string;
 }
 
-type UserRow = typeof users.$inferSelect;
+export interface VerifyOtpUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  platformRole: UserRow['platformRole'];
+  status: UserRow['status'];
+  otpVerifiedAt: Date;
+}
+
+export interface VerifyOtpResult {
+  sessionToken: string;
+  expiresAt: Date;
+  user: VerifyOtpUser;
+}
 
 @Injectable()
 export class AuthService {
+  private readonly sessionTtlSeconds: number;
+
   constructor(
     private readonly database: DatabaseService,
     private readonly otp: OtpService,
     private readonly email: EmailService,
-  ) {}
+    config: ConfigService<AppConfig, true>,
+  ) {
+    this.sessionTtlSeconds = config.get('SESSION_TTL_SECONDS', { infer: true });
+  }
 
   async register(dto: RegisterDto): Promise<RegisterResult> {
     const fullName = normalizeFullName(dto.fullName);
@@ -82,6 +112,78 @@ export class AuthService {
     await this.issueAndDeliverOtp(user.id, email);
 
     return { email };
+  }
+
+  async verifyOtp(dto: VerifyOtpDto): Promise<VerifyOtpResult> {
+    const email = normalizeEmail(dto.email);
+    const otp = dto.otp.trim();
+    const user = await this.findByEmail(email);
+
+    if (user === undefined || user.otpVerifiedAt !== null) {
+      throw new UnauthorizedException(VERIFY_OTP_INVALID_MESSAGE);
+    }
+
+    const accepted = await this.otp.verifyAndConsume(
+      user.id,
+      OTP_PURPOSE_REGISTRATION,
+      otp,
+    );
+
+    if (!accepted) {
+      throw new UnauthorizedException(VERIFY_OTP_INVALID_MESSAGE);
+    }
+
+    const sessionToken = generateSessionToken();
+    const tokenHash = hashSessionToken(sessionToken);
+    const verifiedAt = new Date();
+    const expiresAt = new Date(
+      verifiedAt.getTime() + this.sessionTtlSeconds * 1000,
+    );
+
+    const verifiedUser = await this.database.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(users)
+        .set({
+          otpVerifiedAt: verifiedAt,
+          updatedAt: verifiedAt,
+        })
+        .where(and(eq(users.id, user.id), isNull(users.otpVerifiedAt)))
+        .returning({
+          id: users.id,
+          fullName: users.fullName,
+          email: users.email,
+          phone: users.phone,
+          platformRole: users.platformRole,
+          status: users.status,
+          otpVerifiedAt: users.otpVerifiedAt,
+        });
+
+      if (updated === undefined || updated.otpVerifiedAt === null) {
+        throw new UnauthorizedException(VERIFY_OTP_INVALID_MESSAGE);
+      }
+
+      await tx.insert(sessions).values({
+        userId: updated.id,
+        tokenHash,
+        expiresAt,
+      });
+
+      return {
+        id: updated.id,
+        fullName: updated.fullName,
+        email: updated.email,
+        phone: updated.phone,
+        platformRole: updated.platformRole,
+        status: updated.status,
+        otpVerifiedAt: updated.otpVerifiedAt,
+      };
+    });
+
+    return {
+      sessionToken,
+      expiresAt,
+      user: verifiedUser,
+    };
   }
 
   private async resolveRegistrationUser(input: {

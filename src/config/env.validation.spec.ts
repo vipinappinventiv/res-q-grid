@@ -1,4 +1,5 @@
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
+import { SESSION_TTL_SECONDS_DEFAULT } from '../constants/session.constants';
 import { validateEnv } from './env.validation';
 
 const databaseUrl = 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
@@ -30,6 +31,7 @@ describe('validateEnv', () => {
       OTP_HASH_SECRET: otpHashSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
+      SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
     });
   });
 
@@ -42,6 +44,7 @@ describe('validateEnv', () => {
       OTP_HASH_SECRET: otpHashSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
+      SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
     });
   });
 
@@ -56,7 +59,20 @@ describe('validateEnv', () => {
       OTP_HASH_SECRET: otpHashSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
+      SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
     });
+  });
+
+  it('accepts an explicit SESSION_TTL_SECONDS', () => {
+    expect(
+      validateEnv(config({ SESSION_TTL_SECONDS: '3600' })).SESSION_TTL_SECONDS,
+    ).toBe(3600);
+  });
+
+  it('rejects SESSION_TTL_SECONDS below the minimum', () => {
+    expect(() => validateEnv(config({ SESSION_TTL_SECONDS: '30' }))).toThrow(
+      /SESSION_TTL_SECONDS/,
+    );
   });
 
   it('accepts the postgres protocol', () => {

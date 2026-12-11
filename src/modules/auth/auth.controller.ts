@@ -7,6 +7,7 @@ import {
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
@@ -17,14 +18,19 @@ import {
   REGISTER_SUMMARY,
   RESEND_OTP_SUCCESS_MESSAGE,
   RESEND_OTP_SUMMARY,
+  VERIFY_OTP_INVALID_MESSAGE,
+  VERIFY_OTP_SUCCESS_MESSAGE,
+  VERIFY_OTP_SUMMARY,
 } from '../../constants/messages.constants';
 import {
   AuthService,
   type RegisterResult,
   type ResendOtpResult,
+  type VerifyOtpResult,
 } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -121,5 +127,45 @@ export class AuthController {
   @ResponseMessage(RESEND_OTP_SUCCESS_MESSAGE)
   resendOtp(@Body() body: ResendOtpDto): Promise<ResendOtpResult> {
     return this.auth.resendOtp(body);
+  }
+
+  @Post('verify-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: VERIFY_OTP_SUMMARY })
+  @ApiOkResponse({
+    description: 'OTP accepted; opaque session token issued.',
+    schema: {
+      example: {
+        success: true,
+        message: VERIFY_OTP_SUCCESS_MESSAGE,
+        data: {
+          sessionToken: 'opaque-session-token',
+          expiresAt: '2027-01-10T14:18:10.899Z',
+          user: {
+            id: '11111111-1111-4111-8111-111111111111',
+            fullName: 'Ada Lovelace',
+            email: 'ada@example.com',
+            phone: '+14155552671',
+            platformRole: 'USER',
+            status: 'ACTIVE',
+            otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Invalid, expired, missing, or already-consumed OTP.',
+    schema: {
+      example: {
+        success: false,
+        message: VERIFY_OTP_INVALID_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(VERIFY_OTP_SUCCESS_MESSAGE)
+  verifyOtp(@Body() body: VerifyOtpDto): Promise<VerifyOtpResult> {
+    return this.auth.verifyOtp(body);
   }
 }

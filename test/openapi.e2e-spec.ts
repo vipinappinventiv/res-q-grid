@@ -16,7 +16,9 @@ import {
   HEALTH_CHECK_SUMMARY,
   REGISTER_SUMMARY,
   RESEND_OTP_SUMMARY,
+  VERIFY_OTP_SUMMARY,
 } from './../src/constants/messages.constants';
+import { SESSION_TTL_SECONDS_DEFAULT } from './../src/constants/session.constants';
 
 describe('OpenAPI (e2e)', () => {
   it('serves the UI and the spec outside production', async () => {
@@ -40,6 +42,9 @@ describe('OpenAPI (e2e)', () => {
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/resend-otp`, 'post'),
       ).toBe(RESEND_OTP_SUMMARY);
+      expect(
+        operationSummary(spec.text, `/${API_PREFIX}/auth/verify-otp`, 'post'),
+      ).toBe(VERIFY_OTP_SUMMARY);
 
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)
@@ -124,6 +129,10 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
 
         if (key === 'RESEND_FROM_EMAIL') {
           return 'ResQGrid <onboarding@resend.dev>';
+        }
+
+        if (key === 'SESSION_TTL_SECONDS') {
+          return SESSION_TTL_SECONDS_DEFAULT;
         }
 
         return 3000;
