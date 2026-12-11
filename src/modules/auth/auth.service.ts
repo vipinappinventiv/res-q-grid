@@ -17,8 +17,12 @@ import { users } from '../../database/schema';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   OTP_RESEND_COOLDOWN_MESSAGE,
+  REGISTER_ACCOUNT_EXISTS_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
   REGISTER_EMAIL_DELIVERY_MESSAGE,
+  REGISTER_EMAIL_EXISTS_MESSAGE,
+  REGISTER_IDENTITY_CONFLICT_MESSAGE,
+  REGISTER_PHONE_EXISTS_MESSAGE,
 } from '../../constants/messages.constants';
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
 import { EmailService } from '../notifications/email/email.service';
@@ -89,28 +93,13 @@ export class AuthService {
     const existing = await this.findByEmailOrPhone(input.email, input.phone);
     const byEmail = existing.find((row) => row.email === input.email);
     const byPhone = existing.find((row) => row.phone === input.phone);
+    const match = classifyRegistrationMatch(byEmail, byPhone);
 
-    if (byEmail === undefined && byPhone === undefined) {
-      //Naya pending user create hoga.
+    if (match.kind === 'none') {
       return this.createPendingUser(input);
     }
 
-    //Existing user wala code
-    //Email aur phone dono ek hi user record mein mile.
-    if (
-      byEmail !== undefined &&
-      byPhone !== undefined &&
-      byEmail.id === byPhone.id
-    ) {
-      if (byEmail.otpVerifiedAt !== null) {
-        throw new ConflictException(REGISTER_CONFLICT_MESSAGE);
-      }
-      //Verified nahi hai → pending registration resume.
-      return this.resumePendingUser(byEmail.id, input);
-    }
-
-    //Email aur phone alag users ke hain → conflict.
-    throw new ConflictException(REGISTER_CONFLICT_MESSAGE);
+    return this.resumePendingUser(match.userId, input);
   }
 
   private async findByEmailOrPhone(
@@ -183,17 +172,13 @@ export class AuthService {
     const existing = await this.findByEmailOrPhone(input.email, input.phone);
     const byEmail = existing.find((row) => row.email === input.email);
     const byPhone = existing.find((row) => row.phone === input.phone);
+    const match = classifyRegistrationMatch(byEmail, byPhone);
 
-    if (
-      byEmail !== undefined &&
-      byPhone !== undefined &&
-      byEmail.id === byPhone.id &&
-      byEmail.otpVerifiedAt === null
-    ) {
-      return this.resumePendingUser(byEmail.id, input);
+    if (match.kind === 'none') {
+      throw new ConflictException(REGISTER_CONFLICT_MESSAGE);
     }
 
-    throw new ConflictException(REGISTER_CONFLICT_MESSAGE);
+    return this.resumePendingUser(match.userId, input);
   }
 
   private async resumePendingUser(
@@ -250,6 +235,42 @@ export class AuthService {
       throw error;
     }
   }
+}
+
+type RegistrationMatch = { kind: 'none' } | { kind: 'resume'; userId: string };
+
+/**
+ * Maps email/phone lookup results to resume-pending or a specific 409 conflict.
+ */
+function classifyRegistrationMatch(
+  byEmail: UserRow | undefined,
+  byPhone: UserRow | undefined,
+): RegistrationMatch {
+  if (byEmail === undefined && byPhone === undefined) {
+    return { kind: 'none' };
+  }
+
+  if (
+    byEmail !== undefined &&
+    byPhone !== undefined &&
+    byEmail.id === byPhone.id
+  ) {
+    if (byEmail.otpVerifiedAt !== null) {
+      throw new ConflictException(REGISTER_ACCOUNT_EXISTS_MESSAGE);
+    }
+
+    return { kind: 'resume', userId: byEmail.id };
+  }
+
+  if (byEmail !== undefined && byPhone === undefined) {
+    throw new ConflictException(REGISTER_EMAIL_EXISTS_MESSAGE);
+  }
+
+  if (byPhone !== undefined && byEmail === undefined) {
+    throw new ConflictException(REGISTER_PHONE_EXISTS_MESSAGE);
+  }
+
+  throw new ConflictException(REGISTER_IDENTITY_CONFLICT_MESSAGE);
 }
 
 /**

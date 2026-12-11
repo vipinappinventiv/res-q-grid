@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   HttpException,
   HttpStatus,
   ServiceUnavailableException,
@@ -8,6 +7,11 @@ import * as argon2 from 'argon2';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   OTP_RESEND_COOLDOWN_MESSAGE,
+  REGISTER_ACCOUNT_EXISTS_MESSAGE,
+  REGISTER_CONFLICT_MESSAGE,
+  REGISTER_EMAIL_EXISTS_MESSAGE,
+  REGISTER_IDENTITY_CONFLICT_MESSAGE,
+  REGISTER_PHONE_EXISTS_MESSAGE,
 } from '../../constants/messages.constants';
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
 import { DatabaseService } from '../../database/database.service';
@@ -212,7 +216,7 @@ describe('AuthService', () => {
       );
     });
 
-    it('rejects an already verified user with a generic conflict', async () => {
+    it('rejects a verified matching account with account-exists message', async () => {
       rows.push({
         id: 'user-verified',
         fullName: normalized.fullName,
@@ -222,11 +226,46 @@ describe('AuthService', () => {
         otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
       });
 
-      await expect(service.register(dto)).rejects.toBeInstanceOf(
-        ConflictException,
-      );
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_ACCOUNT_EXISTS_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
       expect(otp.issue).not.toHaveBeenCalled();
       expect(email.sendRegistrationOtp).not.toHaveBeenCalled();
+    });
+
+    it('rejects when only the email is already registered', async () => {
+      rows.push({
+        id: 'user-email',
+        fullName: 'Email Owner',
+        email: normalized.email,
+        phone: '+19999999999',
+        passwordHash: 'hash-a',
+        otpVerifiedAt: null,
+      });
+
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_EMAIL_EXISTS_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
+      expect(otp.issue).not.toHaveBeenCalled();
+    });
+
+    it('rejects when only the phone is already registered', async () => {
+      rows.push({
+        id: 'user-phone',
+        fullName: 'Phone Owner',
+        email: 'other@example.com',
+        phone: normalized.phone,
+        passwordHash: 'hash-b',
+        otpVerifiedAt: null,
+      });
+
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_PHONE_EXISTS_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
+      expect(otp.issue).not.toHaveBeenCalled();
     });
 
     it('rejects when email and phone belong to different users', async () => {
@@ -249,9 +288,10 @@ describe('AuthService', () => {
         },
       );
 
-      await expect(service.register(dto)).rejects.toBeInstanceOf(
-        ConflictException,
-      );
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_IDENTITY_CONFLICT_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
       expect(otp.issue).not.toHaveBeenCalled();
     });
 
@@ -301,6 +341,82 @@ describe('AuthService', () => {
         'user-pending',
         OTP_PURPOSE_REGISTRATION,
       );
+    });
+
+    it('maps unique-constraint races to specific conflicts', async () => {
+      insertShouldFailWithUnique = true;
+
+      rows.push({
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: 'hash',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_ACCOUNT_EXISTS_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
+
+      rows.length = 0;
+      rows.push({
+        id: 'user-email',
+        fullName: 'Email Owner',
+        email: normalized.email,
+        phone: '+19999999999',
+        passwordHash: 'hash-a',
+        otpVerifiedAt: null,
+      });
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_EMAIL_EXISTS_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
+
+      rows.length = 0;
+      rows.push({
+        id: 'user-phone',
+        fullName: 'Phone Owner',
+        email: 'other@example.com',
+        phone: normalized.phone,
+        passwordHash: 'hash-b',
+        otpVerifiedAt: null,
+      });
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_PHONE_EXISTS_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
+
+      rows.length = 0;
+      rows.push(
+        {
+          id: 'user-email',
+          fullName: 'Email Owner',
+          email: normalized.email,
+          phone: '+19999999999',
+          passwordHash: 'hash-a',
+          otpVerifiedAt: null,
+        },
+        {
+          id: 'user-phone',
+          fullName: 'Phone Owner',
+          email: 'other@example.com',
+          phone: normalized.phone,
+          passwordHash: 'hash-b',
+          otpVerifiedAt: null,
+        },
+      );
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_IDENTITY_CONFLICT_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
+
+      rows.length = 0;
+      await expect(service.register(dto)).rejects.toMatchObject({
+        message: REGISTER_CONFLICT_MESSAGE,
+        status: HttpStatus.CONFLICT,
+      });
+      expect(otp.issue).not.toHaveBeenCalled();
     });
 
     it('rejects registration OTP delivery when the shared cooldown is active', async () => {

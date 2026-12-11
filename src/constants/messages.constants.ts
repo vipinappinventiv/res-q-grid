@@ -47,6 +47,18 @@ export const REGISTER_SUCCESS_MESSAGE =
 export const REGISTER_CONFLICT_MESSAGE =
   'Unable to complete registration with the provided details.';
 
+export const REGISTER_EMAIL_EXISTS_MESSAGE =
+  'This email address is already registered.';
+
+export const REGISTER_PHONE_EXISTS_MESSAGE =
+  'This mobile number is already registered.';
+
+export const REGISTER_ACCOUNT_EXISTS_MESSAGE =
+  'This account is already registered.';
+
+export const REGISTER_IDENTITY_CONFLICT_MESSAGE =
+  'The email address and mobile number are associated with different accounts.';
+
 export const REGISTER_EMAIL_DELIVERY_MESSAGE =
   'Unable to send the verification email. Please try again.';
 
