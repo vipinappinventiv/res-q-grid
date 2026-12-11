@@ -6,6 +6,8 @@ import { handleStartupFailure } from './lifecycle';
 describe('handleStartupFailure', () => {
   afterEach(() => {
     jest.restoreAllMocks();
+    Logger.detachBuffer();
+    Logger.flush();
   });
 
   it('logs an Error message and exits with status 1', () => {
@@ -56,5 +58,30 @@ describe('handleStartupFailure', () => {
       undefined,
       BOOTSTRAP_CONTEXT,
     );
+  });
+
+  it('flushes buffered Nest logs so startup failures still print', () => {
+    const flushSpy = jest.spyOn(Logger, 'flush');
+    const errorSpy = jest
+      .spyOn(Logger, 'error')
+      .mockImplementation(() => undefined);
+    const exit = jest.fn();
+    const error = new Error('EADDRINUSE: address already in use :::3000');
+
+    Logger.attachBuffer();
+    handleStartupFailure(error, exit);
+
+    expect(flushSpy).toHaveBeenCalled();
+    const flushOrder = flushSpy.mock.invocationCallOrder[0];
+    const errorOrder = errorSpy.mock.invocationCallOrder[0];
+    expect(flushOrder).toBeDefined();
+    expect(errorOrder).toBeDefined();
+    expect(flushOrder).toBeLessThan(errorOrder);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'EADDRINUSE: address already in use :::3000',
+      error.stack,
+      BOOTSTRAP_CONTEXT,
+    );
+    expect(exit).toHaveBeenCalledWith(1);
   });
 });

@@ -11,6 +11,9 @@ export function handleStartupFailure(
   const message = startupErrorMessage(error);
   const stack = error instanceof Error ? error.stack : undefined;
 
+  // NestFactory.create(..., { bufferLogs: true }) keeps Logger.error in memory
+  // until app.listen succeeds. Flush first so a failed listen/init still prints.
+  Logger.flush();
   Logger.error(message, stack, BOOTSTRAP_CONTEXT);
   exit(1);
 }
