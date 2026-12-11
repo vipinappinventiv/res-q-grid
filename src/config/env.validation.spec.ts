@@ -1,7 +1,9 @@
+import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
 import { validateEnv } from './env.validation';
 
 const databaseUrl = 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
 const redisUrl = 'redis://localhost:6379';
+const otpHashSecret = 'test-only-otp-hash-secret-32chars!';
 
 function config(overrides: Record<string, unknown> = {}) {
   return {
@@ -9,6 +11,7 @@ function config(overrides: Record<string, unknown> = {}) {
     PORT: '3000',
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
+    OTP_HASH_SECRET: otpHashSecret,
     ...overrides,
   };
 }
@@ -20,6 +23,7 @@ describe('validateEnv', () => {
       PORT: 3000,
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
+      OTP_HASH_SECRET: otpHashSecret,
     });
   });
 
@@ -29,6 +33,7 @@ describe('validateEnv', () => {
       PORT: 3001,
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
+      OTP_HASH_SECRET: otpHashSecret,
     });
   });
 
@@ -40,6 +45,7 @@ describe('validateEnv', () => {
       PORT: 3002,
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
+      OTP_HASH_SECRET: otpHashSecret,
     });
   });
 
@@ -62,6 +68,7 @@ describe('validateEnv', () => {
         'PORT must be an integer between 1 and 65535',
         'DATABASE_URL must be a postgresql URL',
         'REDIS_URL must be a redis or rediss URL',
+        `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
       ].join('\n'),
     );
   });
@@ -100,4 +107,13 @@ describe('validateEnv', () => {
       'REDIS_URL must be a redis or rediss URL',
     );
   });
+
+  it.each(['', 'short', 'x'.repeat(OTP_HASH_SECRET_MIN_LENGTH - 1)])(
+    'rejects OTP_HASH_SECRET value %j',
+    (secret) => {
+      expect(() => validateEnv(config({ OTP_HASH_SECRET: secret }))).toThrow(
+        `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
+      );
+    },
+  );
 });

@@ -1,3 +1,5 @@
+import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
+
 const NODE_ENVS = ['development', 'qa', 'production'] as const;
 
 export type NodeEnv = (typeof NODE_ENVS)[number];
@@ -7,6 +9,7 @@ export interface AppConfig {
   PORT: number;
   DATABASE_URL: string;
   REDIS_URL: string;
+  OTP_HASH_SECRET: string;
 }
 
 const MIN_PORT = 1;
@@ -18,13 +21,15 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
   const port = parsePort(config.PORT, errors);
   const databaseUrl = parseDatabaseUrl(config.DATABASE_URL, errors);
   const redisUrl = parseRedisUrl(config.REDIS_URL, errors);
+  const otpHashSecret = parseOtpHashSecret(config.OTP_HASH_SECRET, errors);
 
   if (
     errors.length > 0 ||
     nodeEnv === undefined ||
     port === undefined ||
     databaseUrl === undefined ||
-    redisUrl === undefined
+    redisUrl === undefined ||
+    otpHashSecret === undefined
   ) {
     throw new Error(errors.join('\n'));
   }
@@ -34,6 +39,7 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     PORT: port,
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
+    OTP_HASH_SECRET: otpHashSecret,
   };
 }
 
@@ -95,6 +101,24 @@ function parseRedisUrl(value: unknown, errors: string[]): string | undefined {
   }
 
   errors.push('REDIS_URL must be a redis or rediss URL');
+  return undefined;
+}
+
+function parseOtpHashSecret(
+  value: unknown,
+  errors: string[],
+): string | undefined {
+  if (typeof value === 'string') {
+    const secret = value.trim();
+
+    if (secret.length >= OTP_HASH_SECRET_MIN_LENGTH) {
+      return secret;
+    }
+  }
+
+  errors.push(
+    `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
+  );
   return undefined;
 }
 

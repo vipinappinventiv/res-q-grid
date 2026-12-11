@@ -92,6 +92,10 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
           return 'redis://localhost:6379';
         }
 
+        if (key === 'OTP_HASH_SECRET') {
+          return 'test-only-otp-hash-secret-32chars!';
+        }
+
         return 3000;
       },
     } satisfies Pick<ConfigService<AppConfig, true>, 'get'>)

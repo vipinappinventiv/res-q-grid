@@ -27,6 +27,8 @@ jobs:
       PORT: 3000
       DATABASE_URL: postgresql://resqgrid:resqgrid@localhost:5432/resqgrid
       REDIS_URL: redis://localhost:6379
+      OTP_HASH_SECRET: ci-only-otp-hash-secret-not-real!!
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
