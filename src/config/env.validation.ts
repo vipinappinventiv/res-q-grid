@@ -10,6 +10,8 @@ export interface AppConfig {
   DATABASE_URL: string;
   REDIS_URL: string;
   OTP_HASH_SECRET: string;
+  RESEND_API_KEY: string;
+  RESEND_FROM_EMAIL: string;
 }
 
 const MIN_PORT = 1;
@@ -22,6 +24,11 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
   const databaseUrl = parseDatabaseUrl(config.DATABASE_URL, errors);
   const redisUrl = parseRedisUrl(config.REDIS_URL, errors);
   const otpHashSecret = parseOtpHashSecret(config.OTP_HASH_SECRET, errors);
+  const resendApiKey = parseResendApiKey(config.RESEND_API_KEY, errors);
+  const resendFromEmail = parseResendFromEmail(
+    config.RESEND_FROM_EMAIL,
+    errors,
+  );
 
   if (
     errors.length > 0 ||
@@ -29,7 +36,9 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     port === undefined ||
     databaseUrl === undefined ||
     redisUrl === undefined ||
-    otpHashSecret === undefined
+    otpHashSecret === undefined ||
+    resendApiKey === undefined ||
+    resendFromEmail === undefined
   ) {
     throw new Error(errors.join('\n'));
   }
@@ -40,6 +49,8 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     OTP_HASH_SECRET: otpHashSecret,
+    RESEND_API_KEY: resendApiKey,
+    RESEND_FROM_EMAIL: resendFromEmail,
   };
 }
 
@@ -120,6 +131,48 @@ function parseOtpHashSecret(
     `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
   );
   return undefined;
+}
+
+function parseResendApiKey(
+  value: unknown,
+  errors: string[],
+): string | undefined {
+  if (typeof value === 'string') {
+    const key = value.trim();
+
+    if (key.startsWith('re_') && key.length > 3) {
+      return key;
+    }
+  }
+
+  errors.push('RESEND_API_KEY must be a non-empty Resend API key');
+  return undefined;
+}
+
+function parseResendFromEmail(
+  value: unknown,
+  errors: string[],
+): string | undefined {
+  if (typeof value === 'string') {
+    const from = value.trim();
+
+    if (isEmailAddress(from) || isNamedEmailAddress(from)) {
+      return from;
+    }
+  }
+
+  errors.push(
+    'RESEND_FROM_EMAIL must be an email or "Name <email@example.com>"',
+  );
+  return undefined;
+}
+
+function isEmailAddress(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function isNamedEmailAddress(value: string): boolean {
+  return /^.+\s<[^\s@]+@[^\s@]+\.[^\s@]+>$/.test(value);
 }
 
 function readPort(value: unknown): number | null {

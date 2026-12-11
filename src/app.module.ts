@@ -12,6 +12,7 @@ import { validateEnv } from './config/env.validation';
 import { LOG_SOURCE } from './constants/app.constants';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './modules/health/health.module';
+import { EmailModule } from './modules/notifications/email/email.module';
 import { OtpModule } from './modules/otp/otp.module';
 import { RedisModule } from './redis/redis.module';
 
@@ -27,6 +28,7 @@ import { RedisModule } from './redis/redis.module';
     DatabaseModule,
     RedisModule,
     OtpModule,
+    EmailModule,
     HealthModule,
     loggerModule(),
   ],

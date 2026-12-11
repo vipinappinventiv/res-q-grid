@@ -4,6 +4,8 @@ import { validateEnv } from './env.validation';
 const databaseUrl = 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
 const redisUrl = 'redis://localhost:6379';
 const otpHashSecret = 'test-only-otp-hash-secret-32chars!';
+const resendApiKey = 're_test_ci_only_not_a_real_key';
+const resendFromEmail = 'ResQGrid <onboarding@resend.dev>';
 
 function config(overrides: Record<string, unknown> = {}) {
   return {
@@ -12,6 +14,8 @@ function config(overrides: Record<string, unknown> = {}) {
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     OTP_HASH_SECRET: otpHashSecret,
+    RESEND_API_KEY: resendApiKey,
+    RESEND_FROM_EMAIL: resendFromEmail,
     ...overrides,
   };
 }
@@ -24,6 +28,8 @@ describe('validateEnv', () => {
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
+      RESEND_API_KEY: resendApiKey,
+      RESEND_FROM_EMAIL: resendFromEmail,
     });
   });
 
@@ -34,6 +40,8 @@ describe('validateEnv', () => {
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
+      RESEND_API_KEY: resendApiKey,
+      RESEND_FROM_EMAIL: resendFromEmail,
     });
   });
 
@@ -46,6 +54,8 @@ describe('validateEnv', () => {
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
+      RESEND_API_KEY: resendApiKey,
+      RESEND_FROM_EMAIL: resendFromEmail,
     });
   });
 
@@ -61,6 +71,13 @@ describe('validateEnv', () => {
     expect(validateEnv(config({ REDIS_URL: url })).REDIS_URL).toBe(url);
   });
 
+  it('accepts a plain RESEND_FROM_EMAIL address', () => {
+    expect(
+      validateEnv(config({ RESEND_FROM_EMAIL: 'noreply@example.com' }))
+        .RESEND_FROM_EMAIL,
+    ).toBe('noreply@example.com');
+  });
+
   it('rejects a missing configuration', () => {
     expect(() => validateEnv({})).toThrow(
       [
@@ -69,6 +86,8 @@ describe('validateEnv', () => {
         'DATABASE_URL must be a postgresql URL',
         'REDIS_URL must be a redis or rediss URL',
         `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
+        'RESEND_API_KEY must be a non-empty Resend API key',
+        'RESEND_FROM_EMAIL must be an email or "Name <email@example.com>"',
       ].join('\n'),
     );
   });
@@ -113,6 +132,24 @@ describe('validateEnv', () => {
     (secret) => {
       expect(() => validateEnv(config({ OTP_HASH_SECRET: secret }))).toThrow(
         `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
+      );
+    },
+  );
+
+  it.each(['', 'not-a-key', 'rk_test'])(
+    'rejects RESEND_API_KEY value %j',
+    (key) => {
+      expect(() => validateEnv(config({ RESEND_API_KEY: key }))).toThrow(
+        'RESEND_API_KEY must be a non-empty Resend API key',
+      );
+    },
+  );
+
+  it.each(['', 'not-an-email', 'ResQGrid <>', 'Name only'])(
+    'rejects RESEND_FROM_EMAIL value %j',
+    (from) => {
+      expect(() => validateEnv(config({ RESEND_FROM_EMAIL: from }))).toThrow(
+        'RESEND_FROM_EMAIL must be an email or "Name <email@example.com>"',
       );
     },
   );

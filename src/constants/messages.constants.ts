@@ -31,3 +31,7 @@ export const REDIS_SHUTDOWN_FALLBACK_MESSAGE =
   'Redis quit timed out or failed; forcing disconnect';
 
 export const REDIS_PING_TIMEOUT_MESSAGE = 'Redis ping timed out';
+
+export const EMAIL_SEND_FAILED_MESSAGE = 'Failed to send email';
+
+export const EMAIL_SEND_FAILED_LOG = 'Email delivery failed';

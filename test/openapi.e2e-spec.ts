@@ -96,6 +96,14 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
           return 'test-only-otp-hash-secret-32chars!';
         }
 
+        if (key === 'RESEND_API_KEY') {
+          return 're_test_ci_only_not_a_real_key';
+        }
+
+        if (key === 'RESEND_FROM_EMAIL') {
+          return 'ResQGrid <onboarding@resend.dev>';
+        }
+
         return 3000;
       },
     } satisfies Pick<ConfigService<AppConfig, true>, 'get'>)
