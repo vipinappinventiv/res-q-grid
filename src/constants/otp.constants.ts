@@ -4,6 +4,9 @@ export const OTP_TTL_SECONDS = 60;
 /** Redis key namespace: otp:{purpose}:{userId} */
 export const OTP_KEY_PREFIX = 'otp';
 
+/** OTP purpose for registration email verification. */
+export const OTP_PURPOSE_REGISTRATION = 'registration';
+
 /** Minimum length for OTP_HASH_SECRET. */
 export const OTP_HASH_SECRET_MIN_LENGTH = 32;
 

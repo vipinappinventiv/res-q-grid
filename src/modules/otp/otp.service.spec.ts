@@ -186,4 +186,14 @@ describe('OtpService', () => {
     expect(results.filter((ok) => !ok)).toHaveLength(2);
     expect(store.has(redisKey)).toBe(false);
   });
+
+  it('clear deletes a stored OTP key', async () => {
+    await service.issue(userId, purpose);
+    expect(store.has(redisKey)).toBe(true);
+
+    await service.clear(userId, purpose);
+
+    expect(redis.del).toHaveBeenCalledWith(redisKey);
+    expect(store.has(redisKey)).toBe(false);
+  });
 });

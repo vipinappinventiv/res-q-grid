@@ -122,5 +122,9 @@ docker compose restart redis postgres
 npm run db:generate
 #Migration apply karo
 npm run db:migrate
+
+
+lsof -i :3000
+kill -9 30495
   
  */

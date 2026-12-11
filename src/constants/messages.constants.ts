@@ -15,6 +15,8 @@ export const UNEXPECTED_ERROR_MESSAGE = 'Internal server error';
 
 export const REQUEST_FAILED_MESSAGE = 'Request failed';
 
+export const VALIDATION_FAILED_MESSAGE = 'Validation failed';
+
 export const UNEXPECTED_FAILURE_LOG = 'Unexpected failure';
 
 export const STARTUP_FAILURE_MESSAGE = 'Application failed to start';
@@ -35,3 +37,15 @@ export const REDIS_PING_TIMEOUT_MESSAGE = 'Redis ping timed out';
 export const EMAIL_SEND_FAILED_MESSAGE = 'Failed to send email';
 
 export const EMAIL_SEND_FAILED_LOG = 'Email delivery failed';
+
+export const REGISTER_SUMMARY =
+  'Register a new account and send a verification OTP';
+
+export const REGISTER_SUCCESS_MESSAGE =
+  'Registration pending. A verification code was sent to your email.';
+
+export const REGISTER_CONFLICT_MESSAGE =
+  'Unable to complete registration with the provided details.';
+
+export const REGISTER_EMAIL_DELIVERY_MESSAGE =
+  'Unable to send the verification email. Please try again.';

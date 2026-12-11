@@ -30,6 +30,7 @@ export function configureApp(app: INestApplication): void {
   mountSwagger(app);
 }
 
+//DTO rules define karta hai, ValidationPipe un rules ko execute karwata hai.
 export function createValidationPipe(): ValidationPipe {
   return new ValidationPipe({
     whitelist: true,

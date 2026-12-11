@@ -3,6 +3,8 @@
 3. Drizzle and migration
 4. Docker set up
 5. Secret manager service
+6. Resend service
+7. Redis service
 
 
 

@@ -14,6 +14,7 @@ import {
 import {
   API_RUNNING_SUMMARY,
   HEALTH_CHECK_SUMMARY,
+  REGISTER_SUMMARY,
 } from './../src/constants/messages.constants';
 
 describe('OpenAPI (e2e)', () => {
@@ -26,12 +27,15 @@ describe('OpenAPI (e2e)', () => {
         .expect(200)
         .expect('content-type', /json/);
 
-      expect(operationSummary(spec.text, `/${API_PREFIX}`)).toBe(
+      expect(operationSummary(spec.text, `/${API_PREFIX}`, 'get')).toBe(
         API_RUNNING_SUMMARY,
       );
-      expect(operationSummary(spec.text, `/${HEALTH_ROUTE}`)).toBe(
+      expect(operationSummary(spec.text, `/${HEALTH_ROUTE}`, 'get')).toBe(
         HEALTH_CHECK_SUMMARY,
       );
+      expect(
+        operationSummary(spec.text, `/${API_PREFIX}/auth/register`, 'post'),
+      ).toBe(REGISTER_SUMMARY);
 
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)
@@ -54,18 +58,32 @@ describe('OpenAPI (e2e)', () => {
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)
         .expect(404)
-        .expect({
-          success: false,
-          message: `Cannot GET /${DOCS_PATH}`,
-          errors: [],
+        .expect((response) => {
+          expect(response.body).toEqual({
+            statusCode: 404,
+            success: false,
+            message: `Cannot GET /${DOCS_PATH}`,
+            errors: [],
+            path: `/${DOCS_PATH}`,
+            timestamp: expect.stringMatching(
+              /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+            ) as unknown,
+          });
         });
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}-json`)
         .expect(404)
-        .expect({
-          success: false,
-          message: `Cannot GET /${DOCS_PATH}-json`,
-          errors: [],
+        .expect((response) => {
+          expect(response.body).toEqual({
+            statusCode: 404,
+            success: false,
+            message: `Cannot GET /${DOCS_PATH}-json`,
+            errors: [],
+            path: `/${DOCS_PATH}-json`,
+            timestamp: expect.stringMatching(
+              /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+            ) as unknown,
+          });
         });
     } finally {
       await app.close();
@@ -115,7 +133,11 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
   return app;
 }
 
-function operationSummary(payload: string, path: string): string {
+function operationSummary(
+  payload: string,
+  path: string,
+  method: 'get' | 'post',
+): string {
   const body: unknown = JSON.parse(payload);
 
   if (!isRecord(body) || !isRecord(body.paths)) {
@@ -124,15 +146,21 @@ function operationSummary(payload: string, path: string): string {
 
   const pathItem = body.paths[path];
 
-  if (
-    !isRecord(pathItem) ||
-    !isRecord(pathItem.get) ||
-    typeof pathItem.get.summary !== 'string'
-  ) {
-    throw new Error(`OpenAPI document is missing GET ${path}`);
+  if (!isRecord(pathItem) || !isRecord(pathItem[method])) {
+    throw new Error(
+      `OpenAPI document is missing ${method.toUpperCase()} ${path}`,
+    );
   }
 
-  return pathItem.get.summary;
+  const operation = pathItem[method];
+
+  if (!isRecord(operation) || typeof operation.summary !== 'string') {
+    throw new Error(
+      `OpenAPI document is missing summary for ${method.toUpperCase()} ${path}`,
+    );
+  }
+
+  return operation.summary;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,5 +1,10 @@
+import {
+  ConflictException,
+  INestApplication,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { configureApp } from './../src/bootstrap/configure-app';
@@ -10,13 +15,19 @@ import { REQUEST_ID_HEADER } from './../src/constants/http.constants';
 import {
   API_RUNNING_MESSAGE,
   HEALTH_CHECK_MESSAGE,
+  REGISTER_CONFLICT_MESSAGE,
+  REGISTER_EMAIL_DELIVERY_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
+  VALIDATION_FAILED_MESSAGE,
 } from './../src/constants/messages.constants';
+import { AuthService } from './../src/modules/auth/auth.service';
 import { HealthService } from './../src/modules/health/health.service';
 import type { HealthReport } from './../src/modules/health/health.types';
 
 const GENERATED_REQUEST_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 const healthyReport: HealthReport = {
   status: 'ok',
@@ -85,19 +96,32 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer())
       .get(`/${API_PREFIX}/${HEALTH_ROUTE}`)
       .expect(404)
-      .expect({
-        success: false,
-        message: `Cannot GET /${API_PREFIX}/${HEALTH_ROUTE}`,
-        errors: [],
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 404,
+          success: false,
+          message: `Cannot GET /${API_PREFIX}/${HEALTH_ROUTE}`,
+          errors: [],
+          path: `/${API_PREFIX}/${HEALTH_ROUTE}`,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
       });
   });
 
   it('GET /health/live is removed', () => {
-    return request(app.getHttpServer()).get('/health/live').expect(404).expect({
-      success: false,
-      message: 'Cannot GET /health/live',
-      errors: [],
-    });
+    return request(app.getHttpServer())
+      .get('/health/live')
+      .expect(404)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 404,
+          success: false,
+          message: 'Cannot GET /health/live',
+          errors: [],
+          path: '/health/live',
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
   });
 
   it('/ (GET) is not an API route', () => {
@@ -105,10 +129,15 @@ describe('AppController (e2e)', () => {
       .get('/')
       .expect(404)
       .expect(REQUEST_ID_HEADER, GENERATED_REQUEST_ID)
-      .expect({
-        success: false,
-        message: 'Cannot GET /',
-        errors: [],
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 404,
+          success: false,
+          message: 'Cannot GET /',
+          errors: [],
+          path: '/',
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
       });
   });
 
@@ -179,11 +208,152 @@ describe('GET /health when unready (e2e)', () => {
     return request(app.getHttpServer())
       .get(`/${HEALTH_ROUTE}`)
       .expect(503)
-      .expect({
-        success: false,
-        message: SERVICE_UNAVAILABLE_MESSAGE,
-        errors: [],
-        data: unreadyReport,
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 503,
+          success: false,
+          message: SERVICE_UNAVAILABLE_MESSAGE,
+          errors: [],
+          path: `/${HEALTH_ROUTE}`,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+          data: unreadyReport,
+        });
+      });
+  });
+});
+
+describe('Error response format (e2e)', () => {
+  let app: INestApplication<App>;
+  let registerMock: jest.Mock;
+  let errorSpy: jest.SpiedFunction<typeof Logger.error>;
+
+  const registerPath = `/${API_PREFIX}/auth/register`;
+  const validPayload = {
+    fullName: 'Ada Lovelace',
+    email: 'ada@example.com',
+    phone: '+14155552671',
+    password: 'CorrectHorseBattery!',
+  };
+
+  beforeEach(async () => {
+    registerMock = jest.fn();
+    errorSpy = jest.spyOn(Logger, 'error').mockImplementation(() => undefined);
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ register: registerMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    errorSpy.mockRestore();
+    await app.close();
+  });
+
+  it('returns a single-item errors array for one unknown property', () => {
+    return request(app.getHttpServer())
+      .post(registerPath)
+      .send({ ...validPayload, emails: 'extra' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 400,
+          success: false,
+          message: VALIDATION_FAILED_MESSAGE,
+          errors: ['property emails should not exist'],
+          path: registerPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns all unknown properties in errors', () => {
+    return request(app.getHttpServer())
+      .post(registerPath)
+      .send({ ...validPayload, emails: 'extra', emailsTwo: 'extra2' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 400,
+          success: false,
+          message: VALIDATION_FAILED_MESSAGE,
+          errors: [
+            'property emails should not exist',
+            'property emailsTwo should not exist',
+          ],
+          path: registerPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns all validation messages for invalid email and password together', () => {
+    return request(app.getHttpServer())
+      .post(registerPath)
+      .send({ ...validPayload, email: 'bad-email', password: 'short' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 400,
+          success: false,
+          message: VALIDATION_FAILED_MESSAGE,
+          errors: [
+            'email must be an email',
+            'password must be longer than or equal to 8 characters',
+          ],
+          path: registerPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 409 Conflict with empty errors array', () => {
+    registerMock.mockRejectedValueOnce(
+      new ConflictException(REGISTER_CONFLICT_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(registerPath)
+      .send(validPayload)
+      .expect(409)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 409,
+          success: false,
+          message: REGISTER_CONFLICT_MESSAGE,
+          errors: [],
+          path: registerPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 503 ServiceUnavailable with empty errors array', () => {
+    registerMock.mockRejectedValueOnce(
+      new ServiceUnavailableException(REGISTER_EMAIL_DELIVERY_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(registerPath)
+      .send(validPayload)
+      .expect(503)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 503,
+          success: false,
+          message: REGISTER_EMAIL_DELIVERY_MESSAGE,
+          errors: [],
+          path: registerPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
       });
   });
 });

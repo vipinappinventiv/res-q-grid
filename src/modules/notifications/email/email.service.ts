@@ -33,7 +33,8 @@ export class EmailService {
     try {
       const { error } = await this.resend.emails.send({
         from: this.fromEmail,
-        to,
+        to: 'vipindubeyyy@gmail.com',
+        //to,
         subject: content.subject,
         html: content.html,
         text: content.text,

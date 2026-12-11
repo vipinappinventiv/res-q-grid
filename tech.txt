@@ -1,0 +1,9 @@
+Database - Postgress + PostGIS Database Layer (Drizzle)
+Redis (with Lua Script)
+Email Delivery - Resend
+Docker Enginer (DB+Redis container)
+Hash - HMAC SHA256 + argon
+Swagger
+
+
+

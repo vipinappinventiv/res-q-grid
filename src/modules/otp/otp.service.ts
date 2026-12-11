@@ -51,4 +51,12 @@ export class OtpService {
 
     return result === 1;
   }
+
+  /**
+   * Removes a stored OTP so a failed delivery does not leave a valid code
+   * that blocks immediate retry until TTL expiry.
+   */
+  async clear(userId: string, purpose: string): Promise<void> {
+    await this.redis.del(otpRedisKey(userId, purpose));
+  }
 }
