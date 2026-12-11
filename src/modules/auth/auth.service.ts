@@ -1,5 +1,7 @@
 import {
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -14,6 +16,7 @@ import { DatabaseService } from '../../database/database.service';
 import { users } from '../../database/schema';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
+  OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
   REGISTER_EMAIL_DELIVERY_MESSAGE,
 } from '../../constants/messages.constants';
@@ -21,9 +24,14 @@ import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
 import type { RegisterDto } from './dto/register.dto';
+import type { ResendOtpDto } from './dto/resend-otp.dto';
 
 export interface RegisterResult {
   registrationStatus: 'pending_otp';
+  email: string;
+}
+
+export interface ResendOtpResult {
   email: string;
 }
 
@@ -56,6 +64,20 @@ export class AuthService {
       registrationStatus: 'pending_otp',
       email,
     };
+  }
+
+  async resendOtp(dto: ResendOtpDto): Promise<ResendOtpResult> {
+    const email = normalizeEmail(dto.email);
+    const user = await this.findByEmail(email);
+
+    // Unknown or already verified — same generic response (no account leak).
+    if (user === undefined || user.otpVerifiedAt !== null) {
+      return { email };
+    }
+
+    await this.issueAndDeliverOtp(user.id, email);
+
+    return { email };
   }
 
   private async resolveRegistrationUser(input: {
@@ -99,6 +121,15 @@ export class AuthService {
       .select()
       .from(users)
       .where(or(eq(users.email, email), eq(users.phone, phone)));
+  }
+
+  private async findByEmail(email: string): Promise<UserRow | undefined> {
+    const found = await this.database.db
+      .select()
+      .from(users)
+      .where(eq(users.email, email));
+
+    return found.find((row) => row.email === email);
   }
 
   private async createPendingUser(input: {
@@ -189,12 +220,25 @@ export class AuthService {
     userId: string,
     email: string,
   ): Promise<void> {
+    const acquired = await this.otp.acquireResendCooldown(
+      userId,
+      OTP_PURPOSE_REGISTRATION,
+    );
+
+    if (!acquired) {
+      throw new HttpException(
+        OTP_RESEND_COOLDOWN_MESSAGE,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const otp = await this.otp.issue(userId, OTP_PURPOSE_REGISTRATION);
 
     try {
       await this.email.sendRegistrationOtp(email, otp);
     } catch (error: unknown) {
       await this.otp.clear(userId, OTP_PURPOSE_REGISTRATION);
+      await this.otp.clearResendCooldown(userId, OTP_PURPOSE_REGISTRATION);
 
       if (
         error instanceof Error &&

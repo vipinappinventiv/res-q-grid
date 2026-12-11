@@ -1,9 +1,14 @@
 import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
-import { hashOtp, otpRedisKey } from '../../common/otp/otp';
+import {
+  hashOtp,
+  otpRedisKey,
+  otpResendCooldownKey,
+} from '../../common/otp/otp';
 import type { AppConfig } from '../../config/env.validation';
 import {
   OTP_CONSUME_SCRIPT,
+  OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_SECONDS,
 } from '../../constants/otp.constants';
 import { RedisService } from '../../redis/redis.service';
@@ -13,11 +18,15 @@ const otpHashSecret = 'test-only-otp-hash-secret-32chars!';
 const userId = 'user-42';
 const purpose = 'registration';
 const redisKey = otpRedisKey(userId, purpose);
+const cooldownKey = otpResendCooldownKey(userId, purpose);
 
 describe('OtpService', () => {
   let redis: {
     set: jest.MockedFunction<
       (key: string, value: string, ttlSeconds: number) => Promise<'OK'>
+    >;
+    setIfAbsent: jest.MockedFunction<
+      (key: string, value: string, ttlSeconds: number) => Promise<boolean>
     >;
     eval: jest.MockedFunction<
       (
@@ -41,6 +50,16 @@ describe('OtpService', () => {
         store.set(key, value);
         return Promise.resolve('OK' as const);
       }),
+      setIfAbsent: jest.fn(
+        (key: string, value: string, _ttlSeconds: number) => {
+          void _ttlSeconds;
+          if (store.has(key)) {
+            return Promise.resolve(false);
+          }
+          store.set(key, value);
+          return Promise.resolve(true);
+        },
+      ),
       eval: jest.fn(
         (
           _script: string,
@@ -195,5 +214,37 @@ describe('OtpService', () => {
 
     expect(redis.del).toHaveBeenCalledWith(redisKey);
     expect(store.has(redisKey)).toBe(false);
+  });
+
+  it('acquireResendCooldown uses atomic SET NX EX for the cooldown key', async () => {
+    await expect(service.acquireResendCooldown(userId, purpose)).resolves.toBe(
+      true,
+    );
+
+    expect(redis.setIfAbsent).toHaveBeenCalledWith(
+      cooldownKey,
+      '1',
+      OTP_RESEND_COOLDOWN_SECONDS,
+    );
+    expect(store.get(cooldownKey)).toBe('1');
+  });
+
+  it('acquireResendCooldown fails when the cooldown is already held', async () => {
+    await expect(service.acquireResendCooldown(userId, purpose)).resolves.toBe(
+      true,
+    );
+    await expect(service.acquireResendCooldown(userId, purpose)).resolves.toBe(
+      false,
+    );
+  });
+
+  it('clearResendCooldown removes the cooldown key', async () => {
+    await service.acquireResendCooldown(userId, purpose);
+    expect(store.has(cooldownKey)).toBe(true);
+
+    await service.clearResendCooldown(userId, purpose);
+
+    expect(redis.del).toHaveBeenCalledWith(cooldownKey);
+    expect(store.has(cooldownKey)).toBe(false);
   });
 });

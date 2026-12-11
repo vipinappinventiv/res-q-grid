@@ -15,6 +15,7 @@ import {
   API_RUNNING_SUMMARY,
   HEALTH_CHECK_SUMMARY,
   REGISTER_SUMMARY,
+  RESEND_OTP_SUMMARY,
 } from './../src/constants/messages.constants';
 
 describe('OpenAPI (e2e)', () => {
@@ -36,6 +37,9 @@ describe('OpenAPI (e2e)', () => {
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/register`, 'post'),
       ).toBe(REGISTER_SUMMARY);
+      expect(
+        operationSummary(spec.text, `/${API_PREFIX}/auth/resend-otp`, 'post'),
+      ).toBe(RESEND_OTP_SUMMARY);
 
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)

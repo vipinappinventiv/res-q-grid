@@ -49,3 +49,12 @@ export const REGISTER_CONFLICT_MESSAGE =
 
 export const REGISTER_EMAIL_DELIVERY_MESSAGE =
   'Unable to send the verification email. Please try again.';
+
+export const RESEND_OTP_SUMMARY =
+  'Resend the registration verification OTP for a pending account';
+
+export const RESEND_OTP_SUCCESS_MESSAGE =
+  'If a pending registration exists for this email, a verification code was sent.';
+
+export const OTP_RESEND_COOLDOWN_MESSAGE =
+  'Please wait before requesting another verification code.';

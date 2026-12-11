@@ -1,5 +1,7 @@
 import {
   ConflictException,
+  HttpException,
+  HttpStatus,
   INestApplication,
   Logger,
   ServiceUnavailableException,
@@ -15,8 +17,10 @@ import { REQUEST_ID_HEADER } from './../src/constants/http.constants';
 import {
   API_RUNNING_MESSAGE,
   HEALTH_CHECK_MESSAGE,
+  OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
   REGISTER_EMAIL_DELIVERY_MESSAGE,
+  RESEND_OTP_SUCCESS_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
   VALIDATION_FAILED_MESSAGE,
 } from './../src/constants/messages.constants';
@@ -352,6 +356,72 @@ describe('Error response format (e2e)', () => {
           message: REGISTER_EMAIL_DELIVERY_MESSAGE,
           errors: [],
           path: registerPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+});
+
+describe('POST /api/v1/auth/resend-otp (e2e)', () => {
+  let app: INestApplication<App>;
+  let resendMock: jest.Mock;
+
+  const resendPath = `/${API_PREFIX}/auth/resend-otp`;
+
+  beforeEach(async () => {
+    resendMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ resendOtp: resendMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns the generic success envelope', () => {
+    resendMock.mockResolvedValueOnce({ email: 'ada@example.com' });
+
+    return request(app.getHttpServer())
+      .post(resendPath)
+      .send({ email: 'ada@example.com' })
+      .expect(200)
+      .expect({
+        success: true,
+        message: RESEND_OTP_SUCCESS_MESSAGE,
+        data: { email: 'ada@example.com' },
+      });
+  });
+
+  it('returns 429 when the shared cooldown is active', () => {
+    resendMock.mockRejectedValueOnce(
+      new HttpException(
+        OTP_RESEND_COOLDOWN_MESSAGE,
+        HttpStatus.TOO_MANY_REQUESTS,
+      ),
+    );
+
+    return request(app.getHttpServer())
+      .post(resendPath)
+      .send({ email: 'ada@example.com' })
+      .expect(429)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 429,
+          success: false,
+          message: OTP_RESEND_COOLDOWN_MESSAGE,
+          errors: [],
+          path: resendPath,
           timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
         });
       });

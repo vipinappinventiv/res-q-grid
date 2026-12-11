@@ -201,6 +201,29 @@ describe('RedisService', () => {
     );
   });
 
+  it('setIfAbsent returns true when Redis creates the key with NX', async () => {
+    mockClient.set.mockResolvedValue('OK');
+
+    await expect(
+      service.setIfAbsent('otp:resend-cooldown:registration:user-1', '1', 60),
+    ).resolves.toBe(true);
+    expect(mockClient.set).toHaveBeenCalledWith(
+      'otp:resend-cooldown:registration:user-1',
+      '1',
+      'EX',
+      60,
+      'NX',
+    );
+  });
+
+  it('setIfAbsent returns false when the key already exists', async () => {
+    mockClient.set.mockResolvedValue(null);
+
+    await expect(
+      service.setIfAbsent('otp:resend-cooldown:registration:user-1', '1', 60),
+    ).resolves.toBe(false);
+  });
+
   it('del deletes a key and returns the removed count', async () => {
     mockClient.del.mockResolvedValue(1);
 

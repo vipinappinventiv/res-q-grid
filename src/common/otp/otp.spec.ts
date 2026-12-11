@@ -1,5 +1,11 @@
 import { createHmac } from 'node:crypto';
-import { generateOtp, hashOtp, OTP_LENGTH, otpRedisKey } from './otp';
+import {
+  generateOtp,
+  hashOtp,
+  OTP_LENGTH,
+  otpRedisKey,
+  otpResendCooldownKey,
+} from './otp';
 
 describe('generateOtp', () => {
   it('always returns a string', () => {
@@ -41,6 +47,14 @@ describe('otpRedisKey', () => {
   it('builds a namespaced key from purpose and user id', () => {
     expect(otpRedisKey('user-42', 'registration')).toBe(
       'otp:registration:user-42',
+    );
+  });
+});
+
+describe('otpResendCooldownKey', () => {
+  it('builds a namespaced cooldown key from purpose and user id', () => {
+    expect(otpResendCooldownKey('user-42', 'registration')).toBe(
+      'otp:resend-cooldown:registration:user-42',
     );
   });
 });

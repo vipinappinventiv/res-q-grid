@@ -1,12 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { generateOtp, hashOtp, otpRedisKey } from '../../common/otp/otp';
+import {
+  generateOtp,
+  hashOtp,
+  otpRedisKey,
+  otpResendCooldownKey,
+} from '../../common/otp/otp';
 import type { AppConfig } from '../../config/env.validation';
 import {
   OTP_CONSUME_SCRIPT,
+  OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_SECONDS,
 } from '../../constants/otp.constants';
 import { RedisService } from '../../redis/redis.service';
+
+const COOLDOWN_MARKER = '1';
 
 @Injectable()
 export class OtpService {
@@ -58,5 +66,27 @@ export class OtpService {
    */
   async clear(userId: string, purpose: string): Promise<void> {
     await this.redis.del(otpRedisKey(userId, purpose));
+  }
+
+  /**
+   * Atomically starts the shared resend cooldown (registration retry + resend).
+   * Returns false when another caller already holds the cooldown.
+   */
+  async acquireResendCooldown(
+    userId: string,
+    purpose: string,
+  ): Promise<boolean> {
+    return this.redis.setIfAbsent(
+      otpResendCooldownKey(userId, purpose),
+      COOLDOWN_MARKER,
+      OTP_RESEND_COOLDOWN_SECONDS,
+    );
+  }
+
+  /**
+   * Clears the resend cooldown so a failed email delivery can retry immediately.
+   */
+  async clearResendCooldown(userId: string, purpose: string): Promise<void> {
+    await this.redis.del(otpResendCooldownKey(userId, purpose));
   }
 }

@@ -32,3 +32,9 @@ yarn-error.log*
 # temp
 .temp
 .tmp
+
+#custom
+AGENTS.md
+MASTER_BACKEND_ROADMAP.md
+openapi.mdc
+small-clear-changes.mdc

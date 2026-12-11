@@ -1,5 +1,8 @@
 import { createHmac, randomInt } from 'node:crypto';
-import { OTP_KEY_PREFIX } from '../../constants/otp.constants';
+import {
+  OTP_KEY_PREFIX,
+  OTP_RESEND_COOLDOWN_KEY_PREFIX,
+} from '../../constants/otp.constants';
 
 export const OTP_LENGTH = 6;
 
@@ -24,4 +27,9 @@ export function hashOtp(otp: string, secret: string): string {
 /** Builds the Redis key for a user OTP of a given purpose. */
 export function otpRedisKey(userId: string, purpose: string): string {
   return `${OTP_KEY_PREFIX}:${purpose}:${userId}`;
+}
+
+/** Builds the Redis key for the shared OTP resend cooldown. */
+export function otpResendCooldownKey(userId: string, purpose: string): string {
+  return `${OTP_RESEND_COOLDOWN_KEY_PREFIX}:${purpose}:${userId}`;
 }

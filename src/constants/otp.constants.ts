@@ -1,8 +1,17 @@
 /** OTP lifetime in Redis. */
 export const OTP_TTL_SECONDS = 60;
 
+/**
+ * Shared cooldown between registration OTP delivery and POST /auth/resend-otp.
+ * No fixed maximum resend count — only this cooldown gates retries.
+ */
+export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+
 /** Redis key namespace: otp:{purpose}:{userId} */
 export const OTP_KEY_PREFIX = 'otp';
+
+/** Redis key namespace: otp:resend-cooldown:{purpose}:{userId} */
+export const OTP_RESEND_COOLDOWN_KEY_PREFIX = 'otp:resend-cooldown';
 
 /** OTP purpose for registration email verification. */
 export const OTP_PURPOSE_REGISTRATION = 'registration';
