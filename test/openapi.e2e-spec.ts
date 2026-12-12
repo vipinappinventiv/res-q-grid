@@ -16,6 +16,7 @@ import {
   HEALTH_CHECK_SUMMARY,
   LOGIN_SUMMARY,
   LOGOUT_SUMMARY,
+  CREATE_ORGANIZATION_LOCATION_SUMMARY,
   CREATE_ORGANIZATION_SUMMARY,
   ORGANIZATION_TYPES_SUMMARY,
   PROFILE_SUMMARY,
@@ -69,6 +70,13 @@ describe('OpenAPI (e2e)', () => {
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/organizations`, 'post'),
       ).toBe(CREATE_ORGANIZATION_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/locations`,
+          'post',
+        ),
+      ).toBe(CREATE_ORGANIZATION_LOCATION_SUMMARY);
 
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)

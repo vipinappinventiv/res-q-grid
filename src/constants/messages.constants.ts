@@ -111,3 +111,14 @@ export const CREATE_ORGANIZATION_SUMMARY =
 
 export const CREATE_ORGANIZATION_SUCCESS_MESSAGE =
   'Organization created successfully.';
+
+export const CREATE_ORGANIZATION_LOCATION_SUMMARY =
+  'Add a physical location to an organization';
+
+export const CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE =
+  'Organization location created successfully.';
+
+export const ORGANIZATION_NOT_FOUND_MESSAGE = 'Organization not found.';
+
+export const ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE =
+  'You do not have permission to manage this organization location.';

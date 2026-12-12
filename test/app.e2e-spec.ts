@@ -1,12 +1,14 @@
 import {
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   HttpException,
   HttpStatus,
   INestApplication,
   Logger,
   Module,
+  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
@@ -33,7 +35,10 @@ import {
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
   LOGOUT_SUCCESS_MESSAGE,
+  CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
   CREATE_ORGANIZATION_SUCCESS_MESSAGE,
+  ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   PROFILE_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
@@ -1568,6 +1573,243 @@ describe('POST /api/v1/organizations (e2e)', () => {
       .expect((response: { body: { message: string } }) => {
         expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
         expect(createMock).not.toHaveBeenCalled();
+      });
+  });
+});
+
+describe('POST /api/v1/organizations/:organizationId/locations (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+  let createLocationMock: jest.Mock;
+
+  const organizationId = '22222222-2222-4222-8222-222222222222';
+  const locationsPath = `/${API_PREFIX}/organizations/${organizationId}/locations`;
+  const token = 'opaque-session-token-create-location';
+
+  const validBody = {
+    name: 'Main Kitchen',
+    addressLine1: '12 MG Road',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    postalCode: '560001',
+    country: 'IN',
+    latitude: 12.9716,
+    longitude: 77.5946,
+  };
+
+  beforeEach(async () => {
+    store = [];
+    createLocationMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .overrideProvider(OrganizationsService)
+      .useValue({
+        listTypes: jest.fn(),
+        create: jest.fn(),
+        createLocation: createLocationMock,
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-create-location',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  it('returns 401 without a token', () => {
+    return request(app.getHttpServer())
+      .post(locationsPath)
+      .send(validBody)
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+      });
+  });
+
+  it('returns 401 with an invalid token', () => {
+    return request(app.getHttpServer())
+      .post(locationsPath)
+      .set('Authorization', 'Bearer unknown-token')
+      .send(validBody)
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+      });
+  });
+
+  it('creates a location for an authorized member', () => {
+    pushSession();
+    createLocationMock.mockResolvedValueOnce({
+      location: {
+        id: 'location-1',
+        organizationId,
+        name: 'Main Kitchen',
+        addressLine1: '12 MG Road',
+        addressLine2: null,
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        postalCode: '560001',
+        country: 'IN',
+        latitude: 12.9716,
+        longitude: 77.5946,
+        isPrimary: true,
+        status: 'ACTIVE',
+        createdAt: new Date('2026-12-12T10:00:00.000Z'),
+      },
+    });
+
+    return request(app.getHttpServer())
+      .post(locationsPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send(validBody)
+      .expect(201)
+      .expect(
+        (response: {
+          body: {
+            success: boolean;
+            message: string;
+            data: {
+              location: {
+                latitude: number;
+                longitude: number;
+                [key: string]: unknown;
+              };
+            };
+          };
+        }) => {
+          expect(response.body).toEqual({
+            success: true,
+            message: CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
+            data: {
+              location: {
+                id: 'location-1',
+                organizationId,
+                name: 'Main Kitchen',
+                addressLine1: '12 MG Road',
+                addressLine2: null,
+                city: 'Bengaluru',
+                state: 'Karnataka',
+                postalCode: '560001',
+                country: 'IN',
+                latitude: 12.9716,
+                longitude: 77.5946,
+                isPrimary: true,
+                status: 'ACTIVE',
+                createdAt: '2026-12-12T10:00:00.000Z',
+              },
+            },
+          });
+          expect(typeof response.body.data.location.latitude).toBe('number');
+          expect(typeof response.body.data.location.longitude).toBe('number');
+          expect(response.body.data.location.latitude).toBe(12.9716);
+          expect(response.body.data.location.longitude).toBe(77.5946);
+          expect(JSON.stringify(response.body)).not.toContain('ST_MakePoint');
+          expect(JSON.stringify(response.body)).not.toContain('geography');
+          expect(createLocationMock).toHaveBeenCalledWith(
+            expect.objectContaining({ userId: 'user-1' }) as unknown,
+            organizationId,
+            expect.objectContaining({
+              name: 'Main Kitchen',
+              latitude: 12.9716,
+              longitude: 77.5946,
+            }) as unknown,
+          );
+        },
+      );
+  });
+
+  it('returns 403 when MEMBER is not allowed to create a location', () => {
+    pushSession();
+    createLocationMock.mockRejectedValueOnce(
+      new ForbiddenException(ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(locationsPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send(validBody)
+      .expect(403)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(
+          ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+        );
+      });
+  });
+
+  it('returns 404 when the user does not belong to the organization', () => {
+    pushSession();
+    createLocationMock.mockRejectedValueOnce(
+      new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(locationsPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send(validBody)
+      .expect(404)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(ORGANIZATION_NOT_FOUND_MESSAGE);
+      });
+  });
+
+  it('rejects invalid coordinates', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .post(locationsPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        ...validBody,
+        latitude: 120,
+        longitude: 200,
+      })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(createLocationMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects unknown request properties', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .post(locationsPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        ...validBody,
+        locality: 'Ward 12',
+        userId: 'attacker',
+      })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(createLocationMock).not.toHaveBeenCalled();
       });
   });
 });

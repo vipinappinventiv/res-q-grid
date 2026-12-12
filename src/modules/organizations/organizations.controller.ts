@@ -4,11 +4,15 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
+  ParseUUIDPipe,
   Post,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -16,8 +20,12 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
+  CREATE_ORGANIZATION_LOCATION_SUMMARY,
   CREATE_ORGANIZATION_SUCCESS_MESSAGE,
   CREATE_ORGANIZATION_SUMMARY,
+  ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   ORGANIZATION_TYPES_SUMMARY,
   SESSION_UNAUTHORIZED_MESSAGE,
@@ -25,8 +33,10 @@ import {
 import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
+import { CreateOrganizationLocationDto } from './dto/create-organization-location.dto';
 import {
   OrganizationsService,
+  type CreateOrganizationLocationResult,
   type CreateOrganizationResult,
   type OrganizationTypesResult,
 } from './organizations.service';
@@ -166,5 +176,75 @@ export class OrganizationsController {
     @Body() body: CreateOrganizationDto,
   ): Promise<CreateOrganizationResult> {
     return this.organizations.create(auth, body);
+  }
+
+  @Post(':organizationId/locations')
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(SessionAuthGuard)
+  @ApiOperation({ summary: CREATE_ORGANIZATION_LOCATION_SUMMARY })
+  @ApiCreatedResponse({
+    description: 'Organization location created.',
+    schema: {
+      example: {
+        success: true,
+        message: CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
+        data: {
+          location: {
+            id: '44444444-4444-4444-8444-444444444444',
+            organizationId: '22222222-2222-4222-8222-222222222222',
+            name: 'Main Kitchen',
+            addressLine1: '12 MG Road',
+            addressLine2: null,
+            city: 'Bengaluru',
+            state: 'Karnataka',
+            postalCode: '560001',
+            country: 'IN',
+            latitude: 12.9716,
+            longitude: 77.5946,
+            isPrimary: true,
+            status: 'ACTIVE',
+            createdAt: '2026-12-12T10:00:00.000Z',
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated member lacks permission to manage locations.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'Organization missing or caller has no active membership.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE)
+  createLocation(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Body() body: CreateOrganizationLocationDto,
+  ): Promise<CreateOrganizationLocationResult> {
+    return this.organizations.createLocation(auth, organizationId, body);
   }
 }

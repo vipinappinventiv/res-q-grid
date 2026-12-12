@@ -1,7 +1,22 @@
+import {
+  ForbiddenException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_NOT_FOUND_MESSAGE,
+} from '../../constants/messages.constants';
+import { geographyPointFromCoordinates } from '../../database/geography-point';
 import { organizationTypeEnum } from '../../database/schema/enums';
-import { memberships, organizations } from '../../database/schema';
+import {
+  memberships,
+  organizationLocations,
+  organizations,
+} from '../../database/schema';
 import { DatabaseService } from '../../database/database.service';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
+import type { CreateOrganizationLocationDto } from './dto/create-organization-location.dto';
 import {
   ORGANIZATION_TYPE_CAPABILITY,
   PARTICIPATION_TYPES,
@@ -323,4 +338,304 @@ describe('OrganizationsService', () => {
       ).rejects.toThrow('database failed');
     });
   });
+
+  describe('createLocation', () => {
+    const auth: AuthenticatedSessionContext = {
+      userId: 'user-1',
+      sessionId: 'session-1',
+      user: {
+        id: 'user-1',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+
+    const organizationId = 'org-1';
+    const locationDto: CreateOrganizationLocationDto = {
+      name: 'Main Kitchen',
+      addressLine1: '12 MG Road',
+      addressLine2: null,
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      postalCode: '560001',
+      country: 'IN',
+      latitude: 12.9716,
+      longitude: 77.5946,
+    };
+
+    let organizationExists: boolean;
+    let membership: { role: string; status: 'ACTIVE' | 'INACTIVE' } | undefined;
+    let existingPrimaryId: string | undefined;
+    let locationInsertShouldFail: boolean;
+    let locationInsertValues: Record<string, unknown> | undefined;
+    let locationReturningSelection: Record<string, unknown> | undefined;
+    let locationRows: Array<Record<string, unknown>>;
+    let organizationUpdates: number;
+    let service: OrganizationsService;
+
+    beforeEach(() => {
+      organizationExists = true;
+      membership = { role: 'OWNER', status: 'ACTIVE' };
+      existingPrimaryId = undefined;
+      locationInsertShouldFail = false;
+      locationInsertValues = undefined;
+      locationReturningSelection = undefined;
+      locationRows = [];
+      organizationUpdates = 0;
+
+      const database = {
+        db: {
+          select: jest.fn(() => ({
+            from: jest.fn((table: unknown) => ({
+              where: jest.fn(() => ({
+                limit: jest.fn(() => {
+                  if (table === organizations) {
+                    return Promise.resolve(
+                      organizationExists ? [{ id: organizationId }] : [],
+                    );
+                  }
+
+                  if (table === memberships) {
+                    return Promise.resolve(
+                      membership === undefined ? [] : [membership],
+                    );
+                  }
+
+                  if (table === organizationLocations) {
+                    return Promise.resolve(
+                      existingPrimaryId === undefined
+                        ? []
+                        : [{ id: existingPrimaryId }],
+                    );
+                  }
+
+                  return Promise.resolve([]);
+                }),
+              })),
+            })),
+          })),
+          insert: jest.fn((table: unknown) => ({
+            values: jest.fn((values: Record<string, unknown>) => ({
+              returning: jest.fn((selection: Record<string, unknown>) => {
+                if (table !== organizationLocations) {
+                  return Promise.reject(new Error('unexpected insert table'));
+                }
+
+                if (locationInsertShouldFail) {
+                  return Promise.reject(new Error('location insert failed'));
+                }
+
+                locationInsertValues = values;
+                locationReturningSelection = selection;
+                const created = {
+                  id: 'location-1',
+                  organizationId: values.organizationId,
+                  name: values.name,
+                  addressLine1: values.addressLine1,
+                  addressLine2: values.addressLine2 ?? null,
+                  city: values.city,
+                  state: values.state,
+                  postalCode: values.postalCode,
+                  country: values.country,
+                  latitude: locationDto.latitude,
+                  longitude: locationDto.longitude,
+                  isPrimary: values.isPrimary,
+                  status: values.status,
+                  createdAt: new Date('2026-12-12T10:00:00.000Z'),
+                };
+                locationRows.push(created);
+                return Promise.resolve([created]);
+              }),
+            })),
+          })),
+          update: jest.fn(() => {
+            organizationUpdates += 1;
+            return {
+              set: jest.fn(() => ({
+                where: jest.fn(() => Promise.resolve(undefined)),
+              })),
+            };
+          }),
+        },
+      };
+
+      service = new OrganizationsService(
+        database as unknown as DatabaseService,
+      );
+    });
+
+    it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'] as const)(
+      'allows %s to create a location',
+      async (role) => {
+        membership = { role, status: 'ACTIVE' };
+
+        const result = await service.createLocation(
+          auth,
+          organizationId,
+          locationDto,
+        );
+
+        expect(result.location).toMatchObject({
+          id: 'location-1',
+          organizationId,
+          name: 'Main Kitchen',
+          addressLine1: '12 MG Road',
+          city: 'Bengaluru',
+          isPrimary: true,
+          status: 'ACTIVE',
+        });
+        expect(locationInsertValues?.organizationId).toBe(organizationId);
+        expect(organizationUpdates).toBe(0);
+      },
+    );
+
+    it('stores PostGIS coordinates with longitude before latitude', async () => {
+      await service.createLocation(auth, organizationId, locationDto);
+
+      const expected = geographyPointFromCoordinates(
+        locationDto.longitude,
+        locationDto.latitude,
+      );
+      expect(JSON.stringify(locationInsertValues?.location)).toBe(
+        JSON.stringify(expected),
+      );
+    });
+
+    it('returns numeric latitude and longitude extracted via ST_Y / ST_X', async () => {
+      const result = await service.createLocation(
+        auth,
+        organizationId,
+        locationDto,
+      );
+
+      expect(result.location.latitude).toBe(12.9716);
+      expect(result.location.longitude).toBe(77.5946);
+      expect(typeof result.location.latitude).toBe('number');
+      expect(typeof result.location.longitude).toBe('number');
+      expect(locationReturningSelection).toHaveProperty('latitude');
+      expect(locationReturningSelection).toHaveProperty('longitude');
+      expect(
+        sqlFragmentIncludes(locationReturningSelection?.latitude, 'ST_Y'),
+      ).toBe(true);
+      expect(
+        sqlFragmentIncludes(locationReturningSelection?.longitude, 'ST_X'),
+      ).toBe(true);
+      expect(result.location.latitude).toBe(locationDto.latitude);
+      expect(result.location.longitude).toBe(locationDto.longitude);
+    });
+
+    it('sets isPrimary false when an active primary already exists', async () => {
+      existingPrimaryId = 'location-primary';
+
+      const result = await service.createLocation(
+        auth,
+        organizationId,
+        locationDto,
+      );
+
+      expect(result.location.isPrimary).toBe(false);
+      expect(locationInsertValues?.isPrimary).toBe(false);
+    });
+
+    it('rejects MEMBER role', async () => {
+      membership = { role: 'MEMBER', status: 'ACTIVE' };
+
+      await expect(
+        service.createLocation(auth, organizationId, locationDto),
+      ).rejects.toMatchObject({
+        message: ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+        status: HttpStatus.FORBIDDEN,
+      });
+      expect(locationRows).toHaveLength(0);
+    });
+
+    it('rejects inactive memberships', async () => {
+      membership = undefined;
+
+      await expect(
+        service.createLocation(auth, organizationId, locationDto),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(locationRows).toHaveLength(0);
+    });
+
+    it('rejects an unknown organization', async () => {
+      organizationExists = false;
+
+      await expect(
+        service.createLocation(auth, organizationId, locationDto),
+      ).rejects.toMatchObject({
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        status: HttpStatus.NOT_FOUND,
+      });
+    });
+
+    it('rejects when the user has no membership in the organization', async () => {
+      membership = undefined;
+
+      await expect(
+        service.createLocation(auth, 'org-other', locationDto),
+      ).rejects.toMatchObject({
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+      });
+      expect(locationRows).toHaveLength(0);
+    });
+
+    it('propagates location insert failures', async () => {
+      locationInsertShouldFail = true;
+
+      await expect(
+        service.createLocation(auth, organizationId, locationDto),
+      ).rejects.toThrow('location insert failed');
+    });
+
+    it('does not update organization status when creating a location', async () => {
+      await service.createLocation(auth, organizationId, locationDto);
+
+      expect(organizationUpdates).toBe(0);
+      expect(locationRows).toHaveLength(1);
+    });
+
+    it('rejects forbidden roles with ForbiddenException', async () => {
+      membership = { role: 'MEMBER', status: 'ACTIVE' };
+
+      await expect(
+        service.createLocation(auth, organizationId, locationDto),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
 });
+
+function sqlFragmentIncludes(fragment: unknown, needle: string): boolean {
+  if (fragment === null || typeof fragment !== 'object') {
+    return false;
+  }
+
+  const chunks = (fragment as { queryChunks?: unknown[] }).queryChunks;
+  if (!Array.isArray(chunks)) {
+    return false;
+  }
+
+  return chunks.some((chunk) => {
+    if (typeof chunk === 'string') {
+      return chunk.includes(needle);
+    }
+
+    if (chunk !== null && typeof chunk === 'object' && 'value' in chunk) {
+      const value = chunk.value;
+      if (typeof value === 'string') {
+        return value.includes(needle);
+      }
+      if (Array.isArray(value)) {
+        return value.some(
+          (part) => typeof part === 'string' && part.includes(needle),
+        );
+      }
+    }
+
+    return false;
+  });
+}
