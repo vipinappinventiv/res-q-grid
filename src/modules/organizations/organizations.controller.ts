@@ -1,5 +1,14 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
 import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -7,13 +16,18 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  CREATE_ORGANIZATION_SUCCESS_MESSAGE,
+  CREATE_ORGANIZATION_SUMMARY,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   ORGANIZATION_TYPES_SUMMARY,
   SESSION_UNAUTHORIZED_MESSAGE,
 } from '../../constants/messages.constants';
-import { SessionAuthGuard } from '../auth/session-auth.guard';
+import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
+import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
+import { CreateOrganizationDto } from './dto/create-organization.dto';
 import {
   OrganizationsService,
+  type CreateOrganizationResult,
   type OrganizationTypesResult,
 } from './organizations.service';
 
@@ -106,5 +120,51 @@ export class OrganizationsController {
   @ResponseMessage(ORGANIZATION_TYPES_SUCCESS_MESSAGE)
   listTypes(): OrganizationTypesResult {
     return this.organizations.listTypes();
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(SessionAuthGuard)
+  @ApiOperation({ summary: CREATE_ORGANIZATION_SUMMARY })
+  @ApiCreatedResponse({
+    description:
+      'Organization and creator OWNER membership created in one transaction.',
+    schema: {
+      example: {
+        success: true,
+        message: CREATE_ORGANIZATION_SUCCESS_MESSAGE,
+        data: {
+          organization: {
+            id: '22222222-2222-4222-8222-222222222222',
+            name: 'My Restaurant',
+            type: 'RESTAURANT',
+            capability: 'DONATE',
+            status: 'PENDING_VERIFICATION',
+          },
+          membership: {
+            id: '33333333-3333-4333-8333-333333333333',
+            role: 'OWNER',
+            status: 'ACTIVE',
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(CREATE_ORGANIZATION_SUCCESS_MESSAGE)
+  create(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Body() body: CreateOrganizationDto,
+  ): Promise<CreateOrganizationResult> {
+    return this.organizations.create(auth, body);
   }
 }

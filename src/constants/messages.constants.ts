@@ -105,3 +105,9 @@ export const ORGANIZATION_TYPES_SUMMARY =
 
 export const ORGANIZATION_TYPES_SUCCESS_MESSAGE =
   'Organization types fetched successfully.';
+
+export const CREATE_ORGANIZATION_SUMMARY =
+  'Create an organization and the creator OWNER membership';
+
+export const CREATE_ORGANIZATION_SUCCESS_MESSAGE =
+  'Organization created successfully.';

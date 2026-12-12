@@ -33,6 +33,7 @@ import {
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
   LOGOUT_SUCCESS_MESSAGE,
+  CREATE_ORGANIZATION_SUCCESS_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   PROFILE_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
@@ -48,6 +49,7 @@ import {
 import type { AuthenticatedSessionContext } from './../src/modules/auth/session-auth.types';
 import { HealthService } from './../src/modules/health/health.service';
 import type { HealthReport } from './../src/modules/health/health.types';
+import { OrganizationsService } from './../src/modules/organizations/organizations.service';
 
 const GENERATED_REQUEST_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1389,5 +1391,183 @@ describe('GET /api/v1/organizations/types (e2e)', () => {
           expect(JSON.stringify(response.body)).not.toContain('VOLUNTEER');
         },
       );
+  });
+});
+
+describe('POST /api/v1/organizations (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+  let createMock: jest.Mock;
+
+  const createPath = `/${API_PREFIX}/organizations`;
+  const token = 'opaque-session-token-create-org';
+
+  beforeEach(async () => {
+    store = [];
+    createMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .overrideProvider(OrganizationsService)
+      .useValue({
+        listTypes: jest.fn(),
+        create: createMock,
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-create-org',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  it('returns 401 without a token', () => {
+    return request(app.getHttpServer())
+      .post(createPath)
+      .send({ name: 'My Restaurant', type: 'RESTAURANT' })
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: SESSION_UNAUTHORIZED_MESSAGE,
+          errors: [],
+          path: createPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 401 with an invalid token', () => {
+    return request(app.getHttpServer())
+      .post(createPath)
+      .set('Authorization', 'Bearer unknown-token')
+      .send({ name: 'My Restaurant', type: 'RESTAURANT' })
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+      });
+  });
+
+  it('creates an organization for a valid session using authenticated userId', () => {
+    pushSession();
+    createMock.mockResolvedValueOnce({
+      organization: {
+        id: 'org-1',
+        name: 'My Restaurant',
+        type: 'RESTAURANT',
+        capability: 'DONATE',
+        status: 'PENDING_VERIFICATION',
+      },
+      membership: {
+        id: 'membership-1',
+        role: 'OWNER',
+        status: 'ACTIVE',
+      },
+    });
+
+    return request(app.getHttpServer())
+      .post(createPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'My Restaurant', type: 'RESTAURANT' })
+      .expect(201)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: CREATE_ORGANIZATION_SUCCESS_MESSAGE,
+          data: {
+            organization: {
+              id: 'org-1',
+              name: 'My Restaurant',
+              type: 'RESTAURANT',
+              capability: 'DONATE',
+              status: 'PENDING_VERIFICATION',
+            },
+            membership: {
+              id: 'membership-1',
+              role: 'OWNER',
+              status: 'ACTIVE',
+            },
+          },
+        });
+        expect(createMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: 'user-1',
+            sessionId: 'session-create-org',
+          }) as unknown,
+          { name: 'My Restaurant', type: 'RESTAURANT' },
+        );
+      });
+  });
+
+  it('rejects client-supplied capability, role, status, and userId', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .post(createPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'My Restaurant',
+        type: 'RESTAURANT',
+        capability: 'TRANSPORT',
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        userId: 'attacker',
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 400,
+          success: false,
+          message: VALIDATION_FAILED_MESSAGE,
+          errors: expect.arrayContaining([
+            expect.stringMatching(/capability/i) as unknown,
+            expect.stringMatching(/role/i) as unknown,
+            expect.stringMatching(/status/i) as unknown,
+            expect.stringMatching(/userId/i) as unknown,
+          ]) as unknown,
+          path: createPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+        expect(createMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects an unsupported organization type', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .post(createPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Volunteer Group', type: 'VOLUNTEER' })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(createMock).not.toHaveBeenCalled();
+      });
   });
 });

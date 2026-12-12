@@ -1,11 +1,16 @@
 import {
   organizationCapabilityEnum,
+  organizationStatusEnum,
   organizationTypeEnum,
 } from '../../database/schema/enums';
 
 export type OrganizationType = (typeof organizationTypeEnum.enumValues)[number];
 export type OrganizationCapability =
   (typeof organizationCapabilityEnum.enumValues)[number];
+export type OrganizationStatus =
+  (typeof organizationStatusEnum.enumValues)[number];
+
+export const ORGANIZATION_TYPES = organizationTypeEnum.enumValues;
 
 export type ParticipationTypeKey =
   'HOUSEHOLD' | 'BUSINESS' | 'NGO' | 'TRANSPORT' | 'COLLECTION_CENTER';
@@ -100,6 +105,28 @@ export const PARTICIPATION_TYPES: ParticipationTypeOption[] = [
     ],
   },
 ];
+
+/**
+ * Initial organization status: household is active immediately;
+ * every other type waits for verification / Super Admin approval.
+ */
+export function initialOrganizationStatus(
+  type: OrganizationType,
+): OrganizationStatus {
+  return type === 'HOUSEHOLD' ? 'ACTIVE' : 'PENDING_VERIFICATION';
+}
+
+export function resolveOrganizationCreation(type: OrganizationType): {
+  type: OrganizationType;
+  capability: OrganizationCapability;
+  status: OrganizationStatus;
+} {
+  return {
+    type,
+    capability: ORGANIZATION_TYPE_CAPABILITY[type],
+    status: initialOrganizationStatus(type),
+  };
+}
 
 assertCatalogCoversEveryOrganizationType();
 
