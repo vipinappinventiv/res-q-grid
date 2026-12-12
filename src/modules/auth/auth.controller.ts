@@ -155,6 +155,11 @@ export class AuthController {
             status: 'ACTIVE',
             otpVerifiedAt: '2026-12-11T14:18:10.899Z',
           },
+          organizations: [],
+          onboarding: {
+            status: 'INCOMPLETE',
+            nextStep: 'SELECT_PARTICIPATION_TYPE',
+          },
         },
       },
     },
@@ -194,6 +199,21 @@ export class AuthController {
             platformRole: 'USER',
             status: 'ACTIVE',
             otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+          },
+          organizations: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              name: 'ABC Restaurant',
+              type: 'RESTAURANT',
+              capability: 'DONATE',
+              status: 'ACTIVE',
+              membershipRole: 'OWNER',
+              hasLocation: true,
+            },
+          ],
+          onboarding: {
+            status: 'COMPLETE',
+            nextStep: 'HOME',
           },
         },
       },

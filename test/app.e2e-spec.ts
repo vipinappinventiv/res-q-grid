@@ -473,6 +473,11 @@ describe('POST /api/v1/auth/verify-otp (e2e)', () => {
         status: 'ACTIVE',
         otpVerifiedAt: new Date('2026-12-11T14:18:10.899Z'),
       },
+      organizations: [],
+      onboarding: {
+        status: 'INCOMPLETE',
+        nextStep: 'SELECT_PARTICIPATION_TYPE',
+      },
     });
 
     return request(app.getHttpServer())
@@ -494,6 +499,11 @@ describe('POST /api/v1/auth/verify-otp (e2e)', () => {
               platformRole: 'USER',
               status: 'ACTIVE',
               otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+            },
+            organizations: [],
+            onboarding: {
+              status: 'INCOMPLETE',
+              nextStep: 'SELECT_PARTICIPATION_TYPE',
             },
           },
         });
@@ -583,6 +593,21 @@ describe('POST /api/v1/auth/login (e2e)', () => {
         status: 'ACTIVE',
         otpVerifiedAt: new Date('2026-12-11T14:18:10.899Z'),
       },
+      organizations: [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+          hasLocation: true,
+        },
+      ],
+      onboarding: {
+        status: 'COMPLETE',
+        nextStep: 'HOME',
+      },
     });
 
     return request(app.getHttpServer())
@@ -607,6 +632,21 @@ describe('POST /api/v1/auth/login (e2e)', () => {
               platformRole: 'USER',
               status: 'ACTIVE',
               otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+            },
+            organizations: [
+              {
+                id: '22222222-2222-4222-8222-222222222222',
+                name: 'ABC Restaurant',
+                type: 'RESTAURANT',
+                capability: 'DONATE',
+                status: 'ACTIVE',
+                membershipRole: 'OWNER',
+                hasLocation: true,
+              },
+            ],
+            onboarding: {
+              status: 'COMPLETE',
+              nextStep: 'HOME',
             },
           },
         });

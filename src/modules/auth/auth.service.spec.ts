@@ -22,9 +22,10 @@ import {
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
 import { SESSION_TTL_SECONDS_DEFAULT } from '../../constants/session.constants';
 import { DatabaseService } from '../../database/database.service';
+import { memberships, organizationLocations } from '../../database/schema';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
-import { AuthService } from './auth.service';
+import { AuthService, type AuthOrganization } from './auth.service';
 import type { RegisterDto } from './dto/register.dto';
 
 type TestUser = {
@@ -37,6 +38,8 @@ type TestUser = {
   status: 'ACTIVE' | 'SUSPENDED';
   otpVerifiedAt: Date | null;
 };
+
+type MembershipOrgRow = Omit<AuthOrganization, 'hasLocation'>;
 
 describe('AuthService', () => {
   const dto: RegisterDto = {
@@ -59,6 +62,8 @@ describe('AuthService', () => {
 
   let rows: TestUser[];
   let sessions: Array<Record<string, unknown>>;
+  let membershipOrgRows: MembershipOrgRow[];
+  let locationOrganizationIds: string[];
   let insertValues: Record<string, unknown> | undefined;
   let updateSet: Record<string, unknown> | undefined;
   let insertShouldFailWithUnique: boolean;
@@ -78,6 +83,8 @@ describe('AuthService', () => {
   beforeEach(() => {
     rows = [];
     sessions = [];
+    membershipOrgRows = [];
+    locationOrganizationIds = [];
     insertValues = undefined;
     updateSet = undefined;
     insertShouldFailWithUnique = false;
@@ -87,17 +94,39 @@ describe('AuthService', () => {
     database = {
       db: {
         select: jest.fn(() => ({
-          from: jest.fn(() => ({
-            where: jest.fn(() =>
-              Promise.resolve(
-                rows.filter(
-                  (row) =>
-                    row.email === normalized.email ||
-                    row.phone === normalized.phone,
+          from: jest.fn((table: unknown) => {
+            if (table === memberships) {
+              return {
+                innerJoin: jest.fn(() => ({
+                  where: jest.fn(() => Promise.resolve(membershipOrgRows)),
+                })),
+              };
+            }
+
+            if (table === organizationLocations) {
+              return {
+                where: jest.fn(() =>
+                  Promise.resolve(
+                    locationOrganizationIds.map((organizationId) => ({
+                      organizationId,
+                    })),
+                  ),
+                ),
+              };
+            }
+
+            return {
+              where: jest.fn(() =>
+                Promise.resolve(
+                  rows.filter(
+                    (row) =>
+                      row.email === normalized.email ||
+                      row.phone === normalized.phone,
+                  ),
                 ),
               ),
-            ),
-          })),
+            };
+          }),
         })),
         insert: jest.fn(() => ({
           values: jest.fn((values: Record<string, unknown>) => {
@@ -746,6 +775,11 @@ describe('AuthService', () => {
       expect(result.user.status).toBe('ACTIVE');
       expect(result.user.otpVerifiedAt).toBeInstanceOf(Date);
       expect(result.user).not.toHaveProperty('passwordHash');
+      expect(result.organizations).toEqual([]);
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'SELECT_PARTICIPATION_TYPE',
+      });
       expect(sessions).toHaveLength(1);
       expect(sessions[0]?.userId).toBe('user-pending');
       expect(sessions[0]?.tokenHash).toBe(
@@ -910,6 +944,11 @@ describe('AuthService', () => {
       expect(result.sessionToken.length).toBeGreaterThan(20);
       expect(result.user.email).toBe(normalized.email);
       expect(result.user).not.toHaveProperty('passwordHash');
+      expect(result.organizations).toEqual([]);
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'SELECT_PARTICIPATION_TYPE',
+      });
       expect(sessions).toHaveLength(1);
       expect(sessions[0]?.userId).toBe('user-verified');
       expect(sessions[0]?.tokenHash).toBe(
@@ -1010,6 +1049,370 @@ describe('AuthService', () => {
         }),
       ).rejects.toThrow('database failed');
       expect(sessions).toHaveLength(0);
+    });
+  });
+
+  describe('authenticated organizations and onboarding', () => {
+    const password = 'CorrectHorseBattery!';
+
+    async function pushVerifiedUser(): Promise<void> {
+      rows.push({
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+    }
+
+    function setMembership(
+      organization: Omit<AuthOrganization, 'hasLocation'>,
+      hasLocation: boolean,
+    ): void {
+      membershipOrgRows.push(organization);
+      if (hasLocation) {
+        locationOrganizationIds.push(organization.id);
+      }
+    }
+
+    it('returns empty organizations and SELECT_PARTICIPATION_TYPE when none exist', async () => {
+      await pushVerifiedUser();
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.organizations).toEqual([]);
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'SELECT_PARTICIPATION_TYPE',
+      });
+    });
+
+    it('marks household complete without a location', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-household',
+          name: 'Ada Household',
+          type: 'HOUSEHOLD',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        false,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.organizations).toEqual([
+        {
+          id: 'org-household',
+          name: 'Ada Household',
+          type: 'HOUSEHOLD',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+          hasLocation: false,
+        },
+      ]);
+      expect(result.onboarding).toEqual({
+        status: 'COMPLETE',
+        nextStep: 'HOME',
+      });
+    });
+
+    it('marks household complete with a location', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-household',
+          name: 'Ada Household',
+          type: 'HOUSEHOLD',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        true,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.organizations[0]?.hasLocation).toBe(true);
+      expect(result.onboarding).toEqual({
+        status: 'COMPLETE',
+        nextStep: 'HOME',
+      });
+    });
+
+    it('requires location for a business without one', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-restaurant',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        false,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.organizations[0]?.hasLocation).toBe(false);
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'ADD_LOCATION',
+      });
+    });
+
+    it('marks a business with a location complete', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-restaurant',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        true,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.onboarding).toEqual({
+        status: 'COMPLETE',
+        nextStep: 'HOME',
+      });
+    });
+
+    it('requires location for NGO without one', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-ngo',
+          name: 'Help NGO',
+          type: 'NGO',
+          capability: 'RECEIVE',
+          status: 'ACTIVE',
+          membershipRole: 'ADMIN',
+        },
+        false,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'ADD_LOCATION',
+      });
+    });
+
+    it('requires location for transport partner without one', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-transport',
+          name: 'City Transport',
+          type: 'TRANSPORT_PROVIDER',
+          capability: 'TRANSPORT',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        false,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'ADD_LOCATION',
+      });
+    });
+
+    it('requires location for collection center without one', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-center',
+          name: 'Ward Collection Center',
+          type: 'COLLECTION_CENTER',
+          capability: 'RECEIVE',
+          status: 'PENDING_VERIFICATION',
+          membershipRole: 'OWNER',
+        },
+        false,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'ADD_LOCATION',
+      });
+    });
+
+    it('marks organization with a location complete', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-shelter',
+          name: 'Night Shelter',
+          type: 'SHELTER',
+          capability: 'RECEIVE',
+          status: 'ACTIVE',
+          membershipRole: 'MANAGER',
+        },
+        true,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.organizations[0]?.hasLocation).toBe(true);
+      expect(result.onboarding).toEqual({
+        status: 'COMPLETE',
+        nextStep: 'HOME',
+      });
+    });
+
+    it('returns multiple organizations with membership roles and ADD_LOCATION when any needs location', async () => {
+      await pushVerifiedUser();
+      setMembership(
+        {
+          id: 'org-household',
+          name: 'Ada Household',
+          type: 'HOUSEHOLD',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        false,
+      );
+      setMembership(
+        {
+          id: 'org-restaurant',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'MEMBER',
+        },
+        false,
+      );
+
+      const result = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(result.organizations).toEqual([
+        {
+          id: 'org-household',
+          name: 'Ada Household',
+          type: 'HOUSEHOLD',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+          hasLocation: false,
+        },
+        {
+          id: 'org-restaurant',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'MEMBER',
+          hasLocation: false,
+        },
+      ]);
+      expect(result.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'ADD_LOCATION',
+      });
+    });
+
+    it('returns the same organizations and onboarding shape from verify-otp and login', async () => {
+      rows.push({
+        id: 'user-pending',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: null,
+      });
+      setMembership(
+        {
+          id: 'org-restaurant',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        true,
+      );
+
+      const verified = await service.verifyOtp(verifyDto);
+
+      rows[0].otpVerifiedAt = new Date('2026-01-01T00:00:00.000Z');
+      sessions.length = 0;
+
+      const loggedIn = await service.login({
+        identifier: normalized.email,
+        password,
+      });
+
+      expect(verified.organizations).toEqual(loggedIn.organizations);
+      expect(verified.onboarding).toEqual(loggedIn.onboarding);
+      expect(verified.organizations).toEqual([
+        {
+          id: 'org-restaurant',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+          hasLocation: true,
+        },
+      ]);
+      expect(verified.onboarding).toEqual({
+        status: 'COMPLETE',
+        nextStep: 'HOME',
+      });
     });
   });
 });

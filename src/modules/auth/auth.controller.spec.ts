@@ -88,6 +88,11 @@ describe('AuthController', () => {
         status: 'ACTIVE' as const,
         otpVerifiedAt: new Date('2026-12-11T14:18:10.899Z'),
       },
+      organizations: [],
+      onboarding: {
+        status: 'INCOMPLETE' as const,
+        nextStep: 'SELECT_PARTICIPATION_TYPE' as const,
+      },
     };
     const auth = {
       verifyOtp: jest.fn().mockResolvedValue(payload),
@@ -124,6 +129,11 @@ describe('AuthController', () => {
         platformRole: 'USER' as const,
         status: 'ACTIVE' as const,
         otpVerifiedAt: new Date('2026-12-11T14:18:10.899Z'),
+      },
+      organizations: [],
+      onboarding: {
+        status: 'INCOMPLETE' as const,
+        nextStep: 'SELECT_PARTICIPATION_TYPE' as const,
       },
     };
     const auth = {

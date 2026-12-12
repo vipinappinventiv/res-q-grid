@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import {
   normalizeEmail,
   normalizeFullName,
@@ -20,7 +20,13 @@ import {
 } from '../../common/session/session-token';
 import type { AppConfig } from '../../config/env.validation';
 import { DatabaseService } from '../../database/database.service';
-import { sessions, users } from '../../database/schema';
+import {
+  memberships,
+  organizationLocations,
+  organizations,
+  sessions,
+  users,
+} from '../../database/schema';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   LOGIN_INVALID_MESSAGE,
@@ -62,15 +68,43 @@ export interface VerifyOtpUser {
   otpVerifiedAt: Date;
 }
 
-export interface VerifyOtpResult {
+export type AuthOrganizationType = (typeof organizations.$inferSelect)['type'];
+export type AuthOrganizationCapability =
+  (typeof organizations.$inferSelect)['capability'];
+export type AuthOrganizationStatus =
+  (typeof organizations.$inferSelect)['status'];
+export type AuthMembershipRole = (typeof memberships.$inferSelect)['role'];
+
+export interface AuthOrganization {
+  id: string;
+  name: string;
+  type: AuthOrganizationType;
+  capability: AuthOrganizationCapability;
+  status: AuthOrganizationStatus;
+  membershipRole: AuthMembershipRole;
+  hasLocation: boolean;
+}
+
+export type OnboardingStatus = 'INCOMPLETE' | 'COMPLETE';
+export type OnboardingNextStep =
+  'SELECT_PARTICIPATION_TYPE' | 'ADD_LOCATION' | 'HOME';
+
+export interface AuthOnboarding {
+  status: OnboardingStatus;
+  nextStep: OnboardingNextStep;
+}
+
+export interface AuthSessionResult {
   sessionToken: string;
   expiresAt: Date;
   user: VerifyOtpUser;
+  organizations: AuthOrganization[];
+  onboarding: AuthOnboarding;
 }
 
+export type VerifyOtpResult = AuthSessionResult;
 export type LoginUser = VerifyOtpUser;
-
-export type LoginResult = VerifyOtpResult;
+export type LoginResult = AuthSessionResult;
 
 @Injectable()
 export class AuthService {
@@ -185,10 +219,14 @@ export class AuthService {
       };
     });
 
+    const context = await this.buildAuthOrganizationsContext(verifiedUser.id);
+
     return {
       sessionToken,
       expiresAt,
       user: verifiedUser,
+      organizations: context.organizations,
+      onboarding: context.onboarding,
     };
   }
 
@@ -227,6 +265,8 @@ export class AuthService {
       expiresAt,
     });
 
+    const context = await this.buildAuthOrganizationsContext(user.id);
+
     return {
       sessionToken,
       expiresAt,
@@ -239,6 +279,77 @@ export class AuthService {
         status: user.status,
         otpVerifiedAt: user.otpVerifiedAt,
       },
+      organizations: context.organizations,
+      onboarding: context.onboarding,
+    };
+  }
+
+  /**
+   * Loads memberships + location flags and derives client onboarding routing.
+   * Shared by login and verify-otp so both return the same authenticated payload.
+   */
+  private async buildAuthOrganizationsContext(userId: string): Promise<{
+    organizations: AuthOrganization[];
+    onboarding: AuthOnboarding;
+  }> {
+    const membershipRows = await this.database.db
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        type: organizations.type,
+        capability: organizations.capability,
+        status: organizations.status,
+        membershipRole: memberships.role,
+      })
+      .from(memberships)
+      .innerJoin(
+        organizations,
+        eq(memberships.organizationId, organizations.id),
+      )
+      .where(
+        and(eq(memberships.userId, userId), eq(memberships.status, 'ACTIVE')),
+      );
+
+    if (membershipRows.length === 0) {
+      return {
+        organizations: [],
+        onboarding: {
+          status: 'INCOMPLETE',
+          nextStep: 'SELECT_PARTICIPATION_TYPE',
+        },
+      };
+    }
+
+    const organizationIds = membershipRows.map((row) => row.id);
+    const locationRows = await this.database.db
+      .select({
+        organizationId: organizationLocations.organizationId,
+      })
+      .from(organizationLocations)
+      .where(
+        and(
+          inArray(organizationLocations.organizationId, organizationIds),
+          eq(organizationLocations.status, 'ACTIVE'),
+        ),
+      );
+
+    const organizationsWithLocation = new Set(
+      locationRows.map((row) => row.organizationId),
+    );
+
+    const authOrganizations: AuthOrganization[] = membershipRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      capability: row.capability,
+      status: row.status,
+      membershipRole: row.membershipRole,
+      hasLocation: organizationsWithLocation.has(row.id),
+    }));
+
+    return {
+      organizations: authOrganizations,
+      onboarding: deriveOnboarding(authOrganizations),
     };
   }
 
@@ -415,6 +526,39 @@ function resolveLoginIdentifier(identifier: string): LoginIdentifier {
   }
 
   return { kind: 'phone', value: normalizePhone(trimmed) };
+}
+
+/**
+ * Household location is optional. Every other organization type requires at
+ * least one ACTIVE organization_locations row before onboarding is complete.
+ *
+ * Multiple organizations: if any non-household org still needs a location,
+ * nextStep is ADD_LOCATION. Otherwise HOME. There is no active-org selection yet.
+ */
+function deriveOnboarding(organizations: AuthOrganization[]): AuthOnboarding {
+  if (organizations.length === 0) {
+    return {
+      status: 'INCOMPLETE',
+      nextStep: 'SELECT_PARTICIPATION_TYPE',
+    };
+  }
+
+  const needsLocation = organizations.some(
+    (organization) =>
+      organization.type !== 'HOUSEHOLD' && !organization.hasLocation,
+  );
+
+  if (needsLocation) {
+    return {
+      status: 'INCOMPLETE',
+      nextStep: 'ADD_LOCATION',
+    };
+  }
+
+  return {
+    status: 'COMPLETE',
+    nextStep: 'HOME',
+  };
 }
 
 type RegistrationMatch = { kind: 'none' } | { kind: 'resume'; userId: string };
