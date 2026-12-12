@@ -24,6 +24,8 @@ import {
   RESEND_OTP_SUCCESS_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
   VALIDATION_FAILED_MESSAGE,
+  LOGIN_INVALID_MESSAGE,
+  LOGIN_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
 } from './../src/constants/messages.constants';
@@ -535,6 +537,125 @@ describe('POST /api/v1/auth/verify-otp (e2e)', () => {
             expect.stringMatching(/otp/i) as unknown,
           ]) as unknown,
           path: verifyPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+});
+
+describe('POST /api/v1/auth/login (e2e)', () => {
+  let app: INestApplication<App>;
+  let loginMock: jest.Mock;
+
+  const loginPath = `/${API_PREFIX}/auth/login`;
+
+  beforeEach(async () => {
+    loginMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ login: loginMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns the session success envelope without sensitive fields', () => {
+    loginMock.mockResolvedValueOnce({
+      sessionToken: 'opaque-session-token',
+      expiresAt: new Date('2027-01-10T14:18:10.899Z'),
+      user: {
+        id: '11111111-1111-4111-8111-111111111111',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-12-11T14:18:10.899Z'),
+      },
+    });
+
+    return request(app.getHttpServer())
+      .post(loginPath)
+      .send({
+        identifier: 'ada@example.com',
+        password: 'CorrectHorseBattery!',
+      })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: LOGIN_SUCCESS_MESSAGE,
+          data: {
+            sessionToken: 'opaque-session-token',
+            expiresAt: '2027-01-10T14:18:10.899Z',
+            user: {
+              id: '11111111-1111-4111-8111-111111111111',
+              fullName: 'Ada Lovelace',
+              email: 'ada@example.com',
+              phone: '+14155552671',
+              platformRole: 'USER',
+              status: 'ACTIVE',
+              otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+            },
+          },
+        });
+        expect(JSON.stringify(response.body)).not.toContain('passwordHash');
+        expect(JSON.stringify(response.body)).not.toContain('tokenHash');
+      });
+  });
+
+  it('returns 401 for invalid credentials', () => {
+    loginMock.mockRejectedValueOnce(
+      new UnauthorizedException(LOGIN_INVALID_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(loginPath)
+      .send({
+        identifier: 'ada@example.com',
+        password: 'WrongPassword1',
+      })
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: LOGIN_INVALID_MESSAGE,
+          errors: [],
+          path: loginPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 400 when identifier format is invalid', () => {
+    return request(app.getHttpServer())
+      .post(loginPath)
+      .send({
+        identifier: 'not-an-email-or-phone',
+        password: 'CorrectHorseBattery!',
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 400,
+          success: false,
+          message: VALIDATION_FAILED_MESSAGE,
+          errors: expect.arrayContaining([
+            expect.stringMatching(/identifier/i) as unknown,
+          ]) as unknown,
+          path: loginPath,
           timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
         });
       });

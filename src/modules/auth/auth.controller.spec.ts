@@ -1,11 +1,13 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import {
+  LOGIN_SUCCESS_MESSAGE,
   REGISTER_SUCCESS_MESSAGE,
   RESEND_OTP_SUCCESS_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
 } from '../../constants/messages.constants';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { ResendOtpDto } from './dto/resend-otp.dto';
 import type { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -25,6 +27,11 @@ describe('AuthController', () => {
   const verifyDto: VerifyOtpDto = {
     email: 'ada@example.com',
     otp: '004281',
+  };
+
+  const loginDto: LoginDto = {
+    identifier: 'ada@example.com',
+    password: 'CorrectHorseBattery!',
   };
 
   it('returns the pending registration payload from AuthService', async () => {
@@ -101,6 +108,41 @@ describe('AuthController', () => {
     const controller = new AuthController(auth as unknown as AuthService);
 
     await expect(controller.verifyOtp(verifyDto)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('returns the login session payload from AuthService', async () => {
+    const payload = {
+      sessionToken: 'opaque-session-token',
+      expiresAt: new Date('2027-01-10T14:18:10.899Z'),
+      user: {
+        id: '11111111-1111-4111-8111-111111111111',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-12-11T14:18:10.899Z'),
+      },
+    };
+    const auth = {
+      login: jest.fn().mockResolvedValue(payload),
+    };
+    const controller = new AuthController(auth as unknown as AuthService);
+
+    await expect(controller.login(loginDto)).resolves.toEqual(payload);
+    expect(auth.login).toHaveBeenCalledWith(loginDto);
+    expect(LOGIN_SUCCESS_MESSAGE.length).toBeGreaterThan(0);
+  });
+
+  it('propagates unauthorized errors for invalid login', async () => {
+    const auth = {
+      login: jest.fn().mockRejectedValue(new UnauthorizedException('invalid')),
+    };
+    const controller = new AuthController(auth as unknown as AuthService);
+
+    await expect(controller.login(loginDto)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
   });

@@ -10,6 +10,7 @@ import { hashSessionToken } from '../../common/session/session-token';
 import type { AppConfig } from '../../config/env.validation';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
+  LOGIN_INVALID_MESSAGE,
   OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_ACCOUNT_EXISTS_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
@@ -61,6 +62,7 @@ describe('AuthService', () => {
   let insertValues: Record<string, unknown> | undefined;
   let updateSet: Record<string, unknown> | undefined;
   let insertShouldFailWithUnique: boolean;
+  let sessionInsertShouldFail: boolean;
   let transactionShouldFail: boolean;
   let database: { db: Record<string, jest.Mock> };
   let otp: {
@@ -79,6 +81,7 @@ describe('AuthService', () => {
     insertValues = undefined;
     updateSet = undefined;
     insertShouldFailWithUnique = false;
+    sessionInsertShouldFail = false;
     transactionShouldFail = false;
 
     database = {
@@ -98,6 +101,15 @@ describe('AuthService', () => {
         })),
         insert: jest.fn(() => ({
           values: jest.fn((values: Record<string, unknown>) => {
+            if ('tokenHash' in values) {
+              if (sessionInsertShouldFail) {
+                return Promise.reject(new Error('database failed'));
+              }
+
+              sessions.push(values);
+              return Promise.resolve(undefined);
+            }
+
             insertValues = values;
             return {
               returning: jest.fn(() => {
@@ -858,6 +870,146 @@ describe('AuthService', () => {
         status: HttpStatus.UNAUTHORIZED,
       });
       expect(sessions).toHaveLength(1);
+    });
+  });
+
+  describe('login', () => {
+    const password = 'CorrectHorseBattery!';
+
+    async function pushVerifiedUser(
+      overrides: Partial<TestUser> = {},
+    ): Promise<TestUser> {
+      const passwordHash = await argon2.hash(password, {
+        type: argon2.argon2id,
+      });
+      const user: TestUser = {
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash,
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+        ...overrides,
+      };
+      rows.push(user);
+      return user;
+    }
+
+    it('logs in with a normalized email and stores only the session hash', async () => {
+      await pushVerifiedUser();
+      const before = Date.now();
+
+      const result = await service.login({
+        identifier: '  Ada@Example.COM ',
+        password,
+      });
+
+      const after = Date.now();
+      expect(result.sessionToken.length).toBeGreaterThan(20);
+      expect(result.user.email).toBe(normalized.email);
+      expect(result.user).not.toHaveProperty('passwordHash');
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]?.userId).toBe('user-verified');
+      expect(sessions[0]?.tokenHash).toBe(
+        hashSessionToken(result.sessionToken),
+      );
+      expect(sessions[0]?.tokenHash).not.toBe(result.sessionToken);
+      expect(JSON.stringify(sessions[0])).not.toContain(result.sessionToken);
+      expect(sessions[0]?.expiresAt).toBeInstanceOf(Date);
+
+      const expiresAt = result.expiresAt.getTime();
+      expect(expiresAt).toBeGreaterThanOrEqual(
+        before + SESSION_TTL_SECONDS_DEFAULT * 1000,
+      );
+      expect(expiresAt).toBeLessThanOrEqual(
+        after + SESSION_TTL_SECONDS_DEFAULT * 1000,
+      );
+    });
+
+    it('logs in with a normalized phone number', async () => {
+      await pushVerifiedUser();
+
+      const result = await service.login({
+        identifier: '00 1 (415) 555-2671',
+        password,
+      });
+
+      expect(result.user.phone).toBe(normalized.phone);
+      expect(result.user.email).toBe(normalized.email);
+      expect(sessions).toHaveLength(1);
+    });
+
+    it('rejects an incorrect password with the generic auth message', async () => {
+      await pushVerifiedUser();
+
+      await expect(
+        service.login({
+          identifier: normalized.email,
+          password: 'WrongPassword1',
+        }),
+      ).rejects.toMatchObject({
+        message: LOGIN_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('rejects an unknown identifier with the same generic message', async () => {
+      await expect(
+        service.login({
+          identifier: normalized.email,
+          password,
+        }),
+      ).rejects.toMatchObject({
+        message: LOGIN_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('rejects an unverified account with the same generic message', async () => {
+      await pushVerifiedUser({ otpVerifiedAt: null });
+
+      await expect(
+        service.login({
+          identifier: normalized.email,
+          password,
+        }),
+      ).rejects.toMatchObject({
+        message: LOGIN_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('rejects a suspended account with the same generic message', async () => {
+      await pushVerifiedUser({ status: 'SUSPENDED' });
+
+      await expect(
+        service.login({
+          identifier: normalized.phone,
+          password,
+        }),
+      ).rejects.toMatchObject({
+        message: LOGIN_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('propagates a database failure without returning a session token', async () => {
+      await pushVerifiedUser();
+      sessionInsertShouldFail = true;
+
+      await expect(
+        service.login({
+          identifier: normalized.email,
+          password,
+        }),
+      ).rejects.toThrow('database failed');
+      expect(sessions).toHaveLength(0);
     });
   });
 });

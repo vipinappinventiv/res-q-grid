@@ -79,3 +79,10 @@ export const VERIFY_OTP_SUCCESS_MESSAGE =
 
 export const VERIFY_OTP_INVALID_MESSAGE =
   'Invalid or expired verification code.';
+
+export const LOGIN_SUMMARY =
+  'Sign in with email or phone and create an authenticated session';
+
+export const LOGIN_SUCCESS_MESSAGE = 'Signed in successfully.';
+
+export const LOGIN_INVALID_MESSAGE = 'Invalid email/phone or password.';

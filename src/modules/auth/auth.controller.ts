@@ -11,6 +11,9 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  LOGIN_INVALID_MESSAGE,
+  LOGIN_SUCCESS_MESSAGE,
+  LOGIN_SUMMARY,
   OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
   REGISTER_EMAIL_DELIVERY_MESSAGE,
@@ -24,10 +27,12 @@ import {
 } from '../../constants/messages.constants';
 import {
   AuthService,
+  type LoginResult,
   type RegisterResult,
   type ResendOtpResult,
   type VerifyOtpResult,
 } from './auth.service';
+import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -167,5 +172,46 @@ export class AuthController {
   @ResponseMessage(VERIFY_OTP_SUCCESS_MESSAGE)
   verifyOtp(@Body() body: VerifyOtpDto): Promise<VerifyOtpResult> {
     return this.auth.verifyOtp(body);
+  }
+
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: LOGIN_SUMMARY })
+  @ApiOkResponse({
+    description: 'Credentials accepted; opaque session token issued.',
+    schema: {
+      example: {
+        success: true,
+        message: LOGIN_SUCCESS_MESSAGE,
+        data: {
+          sessionToken: 'opaque-session-token',
+          expiresAt: '2027-01-10T14:18:10.899Z',
+          user: {
+            id: '11111111-1111-4111-8111-111111111111',
+            fullName: 'Ada Lovelace',
+            email: 'ada@example.com',
+            phone: '+14155552671',
+            platformRole: 'USER',
+            status: 'ACTIVE',
+            otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description:
+      'Invalid credentials, unverified account, or suspended account.',
+    schema: {
+      example: {
+        success: false,
+        message: LOGIN_INVALID_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(LOGIN_SUCCESS_MESSAGE)
+  login(@Body() body: LoginDto): Promise<LoginResult> {
+    return this.auth.login(body);
   }
 }

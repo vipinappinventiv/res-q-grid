@@ -13,7 +13,7 @@ import {
   normalizeFullName,
   normalizePhone,
 } from '../../common/identity/normalize';
-import { hashPassword } from '../../common/password/password';
+import { hashPassword, verifyPassword } from '../../common/password/password';
 import {
   generateSessionToken,
   hashSessionToken,
@@ -23,6 +23,7 @@ import { DatabaseService } from '../../database/database.service';
 import { sessions, users } from '../../database/schema';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
+  LOGIN_INVALID_MESSAGE,
   OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_ACCOUNT_EXISTS_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
@@ -35,6 +36,7 @@ import {
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
+import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { ResendOtpDto } from './dto/resend-otp.dto';
 import type { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -65,6 +67,10 @@ export interface VerifyOtpResult {
   expiresAt: Date;
   user: VerifyOtpUser;
 }
+
+export type LoginUser = VerifyOtpUser;
+
+export type LoginResult = VerifyOtpResult;
 
 @Injectable()
 export class AuthService {
@@ -186,6 +192,56 @@ export class AuthService {
     };
   }
 
+  async login(dto: LoginDto): Promise<LoginResult> {
+    const lookup = resolveLoginIdentifier(dto.identifier);
+    const user =
+      lookup.kind === 'email'
+        ? await this.findByEmail(lookup.value)
+        : await this.findByPhone(lookup.value);
+
+    if (
+      user === undefined ||
+      user.otpVerifiedAt === null ||
+      user.status === 'SUSPENDED'
+    ) {
+      throw new UnauthorizedException(LOGIN_INVALID_MESSAGE);
+    }
+
+    const passwordAccepted = await verifyPassword(
+      user.passwordHash,
+      dto.password,
+    );
+
+    if (!passwordAccepted) {
+      throw new UnauthorizedException(LOGIN_INVALID_MESSAGE);
+    }
+
+    const sessionToken = generateSessionToken();
+    const tokenHash = hashSessionToken(sessionToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + this.sessionTtlSeconds * 1000);
+
+    await this.database.db.insert(sessions).values({
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+    });
+
+    return {
+      sessionToken,
+      expiresAt,
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        platformRole: user.platformRole,
+        status: user.status,
+        otpVerifiedAt: user.otpVerifiedAt,
+      },
+    };
+  }
+
   private async resolveRegistrationUser(input: {
     fullName: string;
     email: string;
@@ -221,6 +277,15 @@ export class AuthService {
       .where(eq(users.email, email));
 
     return found.find((row) => row.email === email);
+  }
+
+  private async findByPhone(phone: string): Promise<UserRow | undefined> {
+    const found = await this.database.db
+      .select()
+      .from(users)
+      .where(eq(users.phone, phone));
+
+    return found.find((row) => row.phone === phone);
   }
 
   private async createPendingUser(input: {
@@ -337,6 +402,19 @@ export class AuthService {
       throw error;
     }
   }
+}
+
+type LoginIdentifier =
+  { kind: 'email'; value: string } | { kind: 'phone'; value: string };
+
+function resolveLoginIdentifier(identifier: string): LoginIdentifier {
+  const trimmed = identifier.trim();
+
+  if (trimmed.includes('@')) {
+    return { kind: 'email', value: normalizeEmail(trimmed) };
+  }
+
+  return { kind: 'phone', value: normalizePhone(trimmed) };
 }
 
 type RegistrationMatch = { kind: 'none' } | { kind: 'resume'; userId: string };
