@@ -92,3 +92,10 @@ export const SESSION_UNAUTHORIZED_MESSAGE = 'Authentication required.';
 export const LOGOUT_SUMMARY = 'Sign out and revoke the current session';
 
 export const LOGOUT_SUCCESS_MESSAGE = 'Signed out successfully.';
+
+export const PROFILE_SUMMARY =
+  'Fetch the authenticated user profile and organization context';
+
+export const PROFILE_SUCCESS_MESSAGE = 'Profile fetched successfully.';
+
+export const USER_NOT_FOUND_MESSAGE = 'User not found.';

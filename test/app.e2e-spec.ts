@@ -33,6 +33,7 @@ import {
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
   LOGOUT_SUCCESS_MESSAGE,
+  PROFILE_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
 } from './../src/constants/messages.constants';
@@ -1064,6 +1065,202 @@ describe('POST /api/v1/auth/logout (e2e)', () => {
           sessionId: 'session-2',
           email: 'ada@example.com',
         },
+      });
+  });
+});
+
+describe('GET /api/v1/auth/profile (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+  let getProfileMock: jest.Mock;
+
+  const profilePath = `/${API_PREFIX}/auth/profile`;
+  const token = 'opaque-session-token-profile';
+
+  const profileUser = {
+    id: 'user-1',
+    fullName: 'Ada Lovelace',
+    email: 'ada@example.com',
+    phone: '+14155552671',
+    profilePicUrl: null,
+    platformRole: 'USER' as const,
+    status: 'ACTIVE' as const,
+    otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+  };
+
+  beforeEach(async () => {
+    store = [];
+    getProfileMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule, SessionAuthProbeModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .overrideProvider(AuthService)
+      .useValue({ getProfile: getProfileMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(overrides: Partial<E2eSessionRow> = {}): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-1',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      ...overrides,
+    });
+  }
+
+  it('returns 401 without a token', () => {
+    return request(app.getHttpServer())
+      .get(profilePath)
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: SESSION_UNAUTHORIZED_MESSAGE,
+          errors: [],
+          path: profilePath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 401 with an invalid token', () => {
+    return request(app.getHttpServer())
+      .get(profilePath)
+      .set('Authorization', 'Bearer unknown-token')
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+      });
+  });
+
+  it('returns the profile for a valid token', () => {
+    pushSession();
+    getProfileMock.mockResolvedValueOnce({
+      user: profileUser,
+      organizations: [],
+    });
+
+    return request(app.getHttpServer())
+      .get(profilePath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: PROFILE_SUCCESS_MESSAGE,
+          data: {
+            user: {
+              ...profileUser,
+              otpVerifiedAt: '2026-01-01T00:00:00.000Z',
+            },
+            organizations: [],
+          },
+        });
+        expect(getProfileMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: 'user-1',
+            sessionId: 'session-1',
+          }) as unknown,
+        );
+      });
+  });
+
+  it('returns user and organization context without sensitive fields', () => {
+    pushSession();
+    getProfileMock.mockResolvedValueOnce({
+      user: profileUser,
+      organizations: [
+        {
+          id: 'org-1',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'PENDING_VERIFICATION',
+          membership: {
+            id: 'membership-1',
+            role: 'OWNER',
+            status: 'ACTIVE',
+          },
+          location: { isConfigured: true },
+          onboarding: { status: 'COMPLETE', nextStep: null },
+        },
+        {
+          id: 'org-2',
+          name: 'City Shelter',
+          type: 'NGO',
+          capability: 'RECEIVE',
+          status: 'ACTIVE',
+          membership: {
+            id: 'membership-2',
+            role: 'MANAGER',
+            status: 'ACTIVE',
+          },
+          location: { isConfigured: false },
+          onboarding: { status: 'INCOMPLETE', nextStep: 'ADD_LOCATION' },
+        },
+      ],
+    });
+
+    return request(app.getHttpServer())
+      .get(profilePath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect(
+        (response: {
+          body: {
+            data: {
+              user: { email: string };
+              organizations: Array<{ status: string }>;
+            };
+          };
+        }) => {
+          expect(response.body.data.user.email).toBe('ada@example.com');
+          expect(response.body.data.organizations).toHaveLength(2);
+          expect(response.body.data.organizations[0]?.status).toBe(
+            'PENDING_VERIFICATION',
+          );
+          expect(JSON.stringify(response.body)).not.toContain('passwordHash');
+          expect(JSON.stringify(response.body)).not.toContain('tokenHash');
+          expect(JSON.stringify(response.body)).not.toContain('sessionToken');
+        },
+      );
+  });
+
+  it('returns an empty organizations array correctly', () => {
+    pushSession();
+    getProfileMock.mockResolvedValueOnce({
+      user: profileUser,
+      organizations: [],
+    });
+
+    return request(app.getHttpServer())
+      .get(profilePath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response: { body: { data: { organizations: unknown[] } } }) => {
+        expect(response.body.data.organizations).toEqual([]);
       });
   });
 });

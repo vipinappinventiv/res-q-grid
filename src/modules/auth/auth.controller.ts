@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Post,
@@ -24,6 +25,8 @@ import {
   LOGOUT_SUCCESS_MESSAGE,
   LOGOUT_SUMMARY,
   OTP_RESEND_COOLDOWN_MESSAGE,
+  PROFILE_SUCCESS_MESSAGE,
+  PROFILE_SUMMARY,
   REGISTER_CONFLICT_MESSAGE,
   REGISTER_EMAIL_DELIVERY_MESSAGE,
   REGISTER_SUCCESS_MESSAGE,
@@ -38,6 +41,7 @@ import {
 import {
   AuthService,
   type LoginResult,
+  type ProfileResult,
   type RegisterResult,
   type ResendOtpResult,
   type VerifyOtpResult,
@@ -274,5 +278,67 @@ export class AuthController {
   @ResponseMessage(LOGOUT_SUCCESS_MESSAGE)
   logout(@CurrentAuth() auth: AuthenticatedSessionContext): Promise<null> {
     return this.auth.logout(auth);
+  }
+
+  @Get('profile')
+  @UseGuards(SessionAuthGuard)
+  @ApiOperation({ summary: PROFILE_SUMMARY })
+  @ApiOkResponse({
+    description: 'Authenticated user profile and organization context.',
+    schema: {
+      example: {
+        success: true,
+        message: PROFILE_SUCCESS_MESSAGE,
+        data: {
+          user: {
+            id: '11111111-1111-4111-8111-111111111111',
+            fullName: 'Ada Lovelace',
+            email: 'ada@example.com',
+            phone: '+14155552671',
+            profilePicUrl: null,
+            platformRole: 'USER',
+            status: 'ACTIVE',
+            otpVerifiedAt: '2026-12-11T14:18:10.899Z',
+          },
+          organizations: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              name: 'ABC Restaurant',
+              type: 'RESTAURANT',
+              capability: 'DONATE',
+              status: 'PENDING_VERIFICATION',
+              membership: {
+                id: '33333333-3333-4333-8333-333333333333',
+                role: 'OWNER',
+                status: 'ACTIVE',
+              },
+              location: {
+                isConfigured: true,
+              },
+              onboarding: {
+                status: 'COMPLETE',
+                nextStep: null,
+              },
+            },
+          ],
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(PROFILE_SUCCESS_MESSAGE)
+  getProfile(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+  ): Promise<ProfileResult> {
+    return this.auth.getProfile(auth);
   }
 }

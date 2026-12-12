@@ -17,6 +17,7 @@ import {
   REGISTER_EMAIL_EXISTS_MESSAGE,
   REGISTER_IDENTITY_CONFLICT_MESSAGE,
   REGISTER_PHONE_EXISTS_MESSAGE,
+  USER_NOT_FOUND_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
 } from '../../constants/messages.constants';
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
@@ -25,8 +26,16 @@ import { DatabaseService } from '../../database/database.service';
 import { memberships, organizationLocations } from '../../database/schema';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
-import { AuthService, type AuthOrganization } from './auth.service';
+import {
+  AuthService,
+  type AuthOrganizationCapability,
+  type AuthOrganizationStatus,
+  type AuthOrganizationType,
+  type AuthMembershipRole,
+  type AuthMembershipStatus,
+} from './auth.service';
 import type { RegisterDto } from './dto/register.dto';
+import type { AuthenticatedSessionContext } from './session-auth.types';
 
 type TestUser = {
   id: string;
@@ -37,9 +46,19 @@ type TestUser = {
   platformRole: 'USER' | 'SUPER_ADMIN';
   status: 'ACTIVE' | 'SUSPENDED';
   otpVerifiedAt: Date | null;
+  profilePicUrl?: string | null;
 };
 
-type MembershipOrgRow = Omit<AuthOrganization, 'hasLocation'>;
+type MembershipOrgRow = {
+  id: string;
+  name: string;
+  type: AuthOrganizationType;
+  capability: AuthOrganizationCapability;
+  status: AuthOrganizationStatus;
+  membershipId: string;
+  membershipRole: AuthMembershipRole;
+  membershipStatus: AuthMembershipStatus;
+};
 
 describe('AuthService', () => {
   const dto: RegisterDto = {
@@ -69,6 +88,7 @@ describe('AuthService', () => {
   let insertShouldFailWithUnique: boolean;
   let sessionInsertShouldFail: boolean;
   let sessionUpdateShouldFail: boolean;
+  let userSelectShouldFail: boolean;
   let sessionStore: Array<{
     id: string;
     userId: string;
@@ -96,6 +116,7 @@ describe('AuthService', () => {
     insertShouldFailWithUnique = false;
     sessionInsertShouldFail = false;
     sessionUpdateShouldFail = false;
+    userSelectShouldFail = false;
     sessionStore = [];
     transactionShouldFail = false;
 
@@ -124,15 +145,13 @@ describe('AuthService', () => {
             }
 
             return {
-              where: jest.fn(() =>
-                Promise.resolve(
-                  rows.filter(
-                    (row) =>
-                      row.email === normalized.email ||
-                      row.phone === normalized.phone,
-                  ),
-                ),
-              ),
+              where: jest.fn(() => {
+                if (userSelectShouldFail) {
+                  return Promise.reject(new Error('database failed'));
+                }
+
+                return Promise.resolve([...rows]);
+              }),
             };
           }),
         })),
@@ -1092,10 +1111,29 @@ describe('AuthService', () => {
     }
 
     function setMembership(
-      organization: Omit<AuthOrganization, 'hasLocation'>,
+      organization: {
+        id: string;
+        name: string;
+        type: AuthOrganizationType;
+        capability: AuthOrganizationCapability;
+        status: AuthOrganizationStatus;
+        membershipRole: AuthMembershipRole;
+        membershipId?: string;
+        membershipStatus?: AuthMembershipStatus;
+      },
       hasLocation: boolean,
     ): void {
-      membershipOrgRows.push(organization);
+      membershipOrgRows.push({
+        membershipId:
+          organization.membershipId ?? `membership-${organization.id}`,
+        membershipStatus: organization.membershipStatus ?? 'ACTIVE',
+        id: organization.id,
+        name: organization.name,
+        type: organization.type,
+        capability: organization.capability,
+        status: organization.status,
+        membershipRole: organization.membershipRole,
+      });
       if (hasLocation) {
         locationOrganizationIds.push(organization.id);
       }
@@ -1496,6 +1534,290 @@ describe('AuthService', () => {
         'database failed',
       );
       expect(sessionStore[0]?.revokedAt).toBeNull();
+    });
+  });
+
+  describe('getProfile', () => {
+    const authContext: AuthenticatedSessionContext = {
+      userId: 'user-verified',
+      sessionId: 'session-1',
+      user: {
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+
+    function pushProfileUser(overrides: Partial<TestUser> = {}): TestUser {
+      const user: TestUser = {
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: 'hash-should-never-leak',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+        profilePicUrl: null,
+        ...overrides,
+      };
+      rows.push(user);
+      return user;
+    }
+
+    function setMembership(
+      organization: {
+        id: string;
+        name: string;
+        type: AuthOrganizationType;
+        capability: AuthOrganizationCapability;
+        status: AuthOrganizationStatus;
+        membershipRole: AuthMembershipRole;
+        membershipId?: string;
+        membershipStatus?: AuthMembershipStatus;
+      },
+      hasLocation: boolean,
+    ): void {
+      membershipOrgRows.push({
+        membershipId:
+          organization.membershipId ?? `membership-${organization.id}`,
+        membershipStatus: organization.membershipStatus ?? 'ACTIVE',
+        id: organization.id,
+        name: organization.name,
+        type: organization.type,
+        capability: organization.capability,
+        status: organization.status,
+        membershipRole: organization.membershipRole,
+      });
+      if (hasLocation) {
+        locationOrganizationIds.push(organization.id);
+      }
+    }
+
+    it('returns the authenticated user profile without sensitive fields', async () => {
+      pushProfileUser();
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.user).toEqual({
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        profilePicUrl: null,
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      expect(result.organizations).toEqual([]);
+      expect(result.user).not.toHaveProperty('passwordHash');
+      expect(JSON.stringify(result)).not.toContain('hash-should-never-leak');
+      expect(JSON.stringify(result)).not.toContain('tokenHash');
+      expect(JSON.stringify(result)).not.toContain('sessionToken');
+    });
+
+    it('loads the user by authenticated userId', async () => {
+      pushProfileUser({ id: 'other-user', email: 'other@example.com' });
+      pushProfileUser({
+        id: 'user-verified',
+        fullName: 'Target User',
+      });
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.user.id).toBe('user-verified');
+      expect(result.user.fullName).toBe('Target User');
+    });
+
+    it('returns an empty organizations array when the user has none', async () => {
+      pushProfileUser();
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.organizations).toEqual([]);
+    });
+
+    it('returns one organization with membership and location context', async () => {
+      pushProfileUser();
+      setMembership(
+        {
+          id: 'org-1',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+          membershipId: 'membership-1',
+        },
+        true,
+      );
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.organizations).toEqual([
+        {
+          id: 'org-1',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membership: {
+            id: 'membership-1',
+            role: 'OWNER',
+            status: 'ACTIVE',
+          },
+          location: { isConfigured: true },
+          onboarding: { status: 'COMPLETE', nextStep: null },
+        },
+      ]);
+    });
+
+    it('returns multiple organizations independently', async () => {
+      pushProfileUser();
+      setMembership(
+        {
+          id: 'org-1',
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'PENDING_VERIFICATION',
+          membershipRole: 'OWNER',
+          membershipId: 'membership-1',
+        },
+        true,
+      );
+      setMembership(
+        {
+          id: 'org-2',
+          name: 'City Shelter',
+          type: 'NGO',
+          capability: 'RECEIVE',
+          status: 'ACTIVE',
+          membershipRole: 'MANAGER',
+          membershipId: 'membership-2',
+        },
+        false,
+      );
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.organizations).toHaveLength(2);
+      expect(result.organizations[0]).toMatchObject({
+        id: 'org-1',
+        status: 'PENDING_VERIFICATION',
+        location: { isConfigured: true },
+        onboarding: { status: 'COMPLETE', nextStep: null },
+      });
+      expect(result.organizations[1]).toMatchObject({
+        id: 'org-2',
+        membership: {
+          id: 'membership-2',
+          role: 'MANAGER',
+          status: 'ACTIVE',
+        },
+        location: { isConfigured: false },
+        onboarding: { status: 'INCOMPLETE', nextStep: 'ADD_LOCATION' },
+      });
+    });
+
+    it('marks location missing as not configured with ADD_LOCATION', async () => {
+      pushProfileUser();
+      setMembership(
+        {
+          id: 'org-missing-location',
+          name: 'Hotel',
+          type: 'HOTEL',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'ADMIN',
+        },
+        false,
+      );
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.organizations[0]?.location.isConfigured).toBe(false);
+      expect(result.organizations[0]?.onboarding).toEqual({
+        status: 'INCOMPLETE',
+        nextStep: 'ADD_LOCATION',
+      });
+    });
+
+    it('keeps PENDING_VERIFICATION on organization.status without inventing onboarding nextStep', async () => {
+      pushProfileUser();
+      setMembership(
+        {
+          id: 'org-pending',
+          name: 'Pending Org',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'PENDING_VERIFICATION',
+          membershipRole: 'OWNER',
+        },
+        true,
+      );
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.organizations[0]?.status).toBe('PENDING_VERIFICATION');
+      expect(result.organizations[0]?.onboarding).toEqual({
+        status: 'COMPLETE',
+        nextStep: null,
+      });
+    });
+
+    it('treats HOUSEHOLD without location as complete for per-org onboarding', async () => {
+      pushProfileUser();
+      setMembership(
+        {
+          id: 'org-home',
+          name: 'Home',
+          type: 'HOUSEHOLD',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          membershipRole: 'OWNER',
+        },
+        false,
+      );
+
+      const result = await service.getProfile(authContext);
+
+      expect(result.organizations[0]?.location.isConfigured).toBe(false);
+      expect(result.organizations[0]?.onboarding).toEqual({
+        status: 'COMPLETE',
+        nextStep: null,
+      });
+    });
+
+    it('still returns a suspended user at the service layer (SessionAuthGuard rejects)', async () => {
+      pushProfileUser({ status: 'SUSPENDED' });
+
+      const result = await service.getProfile({
+        ...authContext,
+        user: { ...authContext.user, status: 'SUSPENDED' },
+      });
+
+      expect(result.user.status).toBe('SUSPENDED');
+    });
+
+    it('rejects when the authenticated user no longer exists', async () => {
+      await expect(service.getProfile(authContext)).rejects.toMatchObject({
+        message: USER_NOT_FOUND_MESSAGE,
+        status: HttpStatus.NOT_FOUND,
+      });
+    });
+
+    it('propagates database query failures', async () => {
+      pushProfileUser();
+      userSelectShouldFail = true;
+
+      await expect(service.getProfile(authContext)).rejects.toThrow(
+        'database failed',
+      );
     });
   });
 });

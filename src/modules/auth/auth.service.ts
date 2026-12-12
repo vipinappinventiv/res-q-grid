@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -37,6 +38,7 @@ import {
   REGISTER_EMAIL_EXISTS_MESSAGE,
   REGISTER_IDENTITY_CONFLICT_MESSAGE,
   REGISTER_PHONE_EXISTS_MESSAGE,
+  USER_NOT_FOUND_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
 } from '../../constants/messages.constants';
 import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
@@ -75,6 +77,7 @@ export type AuthOrganizationCapability =
 export type AuthOrganizationStatus =
   (typeof organizations.$inferSelect)['status'];
 export type AuthMembershipRole = (typeof memberships.$inferSelect)['role'];
+export type AuthMembershipStatus = (typeof memberships.$inferSelect)['status'];
 
 export interface AuthOrganization {
   id: string;
@@ -106,6 +109,58 @@ export interface AuthSessionResult {
 export type VerifyOtpResult = AuthSessionResult;
 export type LoginUser = VerifyOtpUser;
 export type LoginResult = AuthSessionResult;
+
+export interface ProfileUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  profilePicUrl: string | null;
+  platformRole: UserRow['platformRole'];
+  status: UserRow['status'];
+  otpVerifiedAt: Date | null;
+}
+
+export interface ProfileMembership {
+  id: string;
+  role: AuthMembershipRole;
+  status: AuthMembershipStatus;
+}
+
+export interface ProfileOrganizationOnboarding {
+  status: OnboardingStatus;
+  nextStep: OnboardingNextStep | null;
+}
+
+export interface ProfileOrganization {
+  id: string;
+  name: string;
+  type: AuthOrganizationType;
+  capability: AuthOrganizationCapability;
+  status: AuthOrganizationStatus;
+  membership: ProfileMembership;
+  location: {
+    isConfigured: boolean;
+  };
+  onboarding: ProfileOrganizationOnboarding;
+}
+
+export interface ProfileResult {
+  user: ProfileUser;
+  organizations: ProfileOrganization[];
+}
+
+type MembershipOrganizationRow = {
+  id: string;
+  name: string;
+  type: AuthOrganizationType;
+  capability: AuthOrganizationCapability;
+  status: AuthOrganizationStatus;
+  membershipId: string;
+  membershipRole: AuthMembershipRole;
+  membershipStatus: AuthMembershipStatus;
+  hasLocation: boolean;
+};
 
 @Injectable()
 export class AuthService {
@@ -297,6 +352,34 @@ export class AuthService {
     return null;
   }
 
+  async getProfile(auth: AuthenticatedSessionContext): Promise<ProfileResult> {
+    const user = await this.findById(auth.userId);
+
+    if (user === undefined) {
+      throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
+    }
+
+    const membershipOrganizations = await this.loadMembershipOrganizationRows(
+      user.id,
+    );
+
+    return {
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        profilePicUrl: user.profilePicUrl,
+        platformRole: user.platformRole,
+        status: user.status,
+        otpVerifiedAt: user.otpVerifiedAt,
+      },
+      organizations: membershipOrganizations.map((row) =>
+        toProfileOrganization(row),
+      ),
+    };
+  }
+
   /**
    * Loads memberships + location flags and derives client onboarding routing.
    * Shared by login and verify-otp so both return the same authenticated payload.
@@ -305,6 +388,30 @@ export class AuthService {
     organizations: AuthOrganization[];
     onboarding: AuthOnboarding;
   }> {
+    const membershipOrganizations =
+      await this.loadMembershipOrganizationRows(userId);
+
+    const authOrganizations: AuthOrganization[] = membershipOrganizations.map(
+      (row) => ({
+        id: row.id,
+        name: row.name,
+        type: row.type,
+        capability: row.capability,
+        status: row.status,
+        membershipRole: row.membershipRole,
+        hasLocation: row.hasLocation,
+      }),
+    );
+
+    return {
+      organizations: authOrganizations,
+      onboarding: deriveOnboarding(authOrganizations),
+    };
+  }
+
+  private async loadMembershipOrganizationRows(
+    userId: string,
+  ): Promise<MembershipOrganizationRow[]> {
     const membershipRows = await this.database.db
       .select({
         id: organizations.id,
@@ -312,7 +419,9 @@ export class AuthService {
         type: organizations.type,
         capability: organizations.capability,
         status: organizations.status,
+        membershipId: memberships.id,
         membershipRole: memberships.role,
+        membershipStatus: memberships.status,
       })
       .from(memberships)
       .innerJoin(
@@ -324,13 +433,7 @@ export class AuthService {
       );
 
     if (membershipRows.length === 0) {
-      return {
-        organizations: [],
-        onboarding: {
-          status: 'INCOMPLETE',
-          nextStep: 'SELECT_PARTICIPATION_TYPE',
-        },
-      };
+      return [];
     }
 
     const organizationIds = membershipRows.map((row) => row.id);
@@ -350,20 +453,17 @@ export class AuthService {
       locationRows.map((row) => row.organizationId),
     );
 
-    const authOrganizations: AuthOrganization[] = membershipRows.map((row) => ({
+    return membershipRows.map((row) => ({
       id: row.id,
       name: row.name,
       type: row.type,
       capability: row.capability,
       status: row.status,
+      membershipId: row.membershipId,
       membershipRole: row.membershipRole,
+      membershipStatus: row.membershipStatus,
       hasLocation: organizationsWithLocation.has(row.id),
     }));
-
-    return {
-      organizations: authOrganizations,
-      onboarding: deriveOnboarding(authOrganizations),
-    };
   }
 
   private async resolveRegistrationUser(input: {
@@ -401,6 +501,15 @@ export class AuthService {
       .where(eq(users.email, email));
 
     return found.find((row) => row.email === email);
+  }
+
+  private async findById(userId: string): Promise<UserRow | undefined> {
+    const found = await this.database.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId));
+
+    return found.find((row) => row.id === userId);
   }
 
   private async findByPhone(phone: string): Promise<UserRow | undefined> {
@@ -571,6 +680,48 @@ function deriveOnboarding(organizations: AuthOrganization[]): AuthOnboarding {
   return {
     status: 'COMPLETE',
     nextStep: 'HOME',
+  };
+}
+
+/**
+ * Per-organization onboarding for profile.
+ * Organization.status (e.g. PENDING_VERIFICATION) stays separate from this.
+ */
+function deriveOrganizationOnboarding(organization: {
+  type: AuthOrganizationType;
+  hasLocation: boolean;
+}): ProfileOrganizationOnboarding {
+  if (organization.type !== 'HOUSEHOLD' && !organization.hasLocation) {
+    return {
+      status: 'INCOMPLETE',
+      nextStep: 'ADD_LOCATION',
+    };
+  }
+
+  return {
+    status: 'COMPLETE',
+    nextStep: null,
+  };
+}
+
+function toProfileOrganization(
+  row: MembershipOrganizationRow,
+): ProfileOrganization {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    capability: row.capability,
+    status: row.status,
+    membership: {
+      id: row.membershipId,
+      role: row.membershipRole,
+      status: row.membershipStatus,
+    },
+    location: {
+      isConfigured: row.hasLocation,
+    },
+    onboarding: deriveOrganizationOnboarding(row),
   };
 }
 
