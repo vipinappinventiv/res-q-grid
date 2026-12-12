@@ -14,29 +14,29 @@ import {
   REQUEST_FAILED_MESSAGE,
   UNEXPECTED_ERROR_MESSAGE,
   UNEXPECTED_FAILURE_LOG,
+  VALIDATION_FAILED_MESSAGE,
 } from '../../constants/messages.constants';
 import { HealthUnavailableException } from '../../modules/health/health-unavailable.exception';
 import type { HealthReport } from '../../modules/health/health.types';
 
-export interface ErrorDetail {
-  message: string;
-}
-
 export interface ErrorResponse {
+  statusCode: number;
   success: false;
   message: string;
-  errors: ErrorDetail[];
+  errors: string[];
+  path: string;
+  timestamp: string;
   data?: HealthReport;
+}
+
+interface HttpErrorRequest extends RequestIdState {
+  originalUrl?: string;
+  url?: string;
 }
 
 interface HttpErrorResponse {
   headersSent: boolean;
   status(code: number): { json(body: ErrorResponse): void };
-}
-
-interface ResolvedError {
-  status: number;
-  body: ErrorResponse;
 }
 
 @Catch()
@@ -50,15 +50,22 @@ export class ResponseExceptionFilter implements ExceptionFilter {
     }
 
     const http = host.switchToHttp();
+    const request = http.getRequest<HttpErrorRequest>();
     const response = http.getResponse<HttpErrorResponse>();
-    const requestId = readRequestId(http.getRequest<RequestIdState>());
-    const resolved = resolveException(
+
+    const requestId = readRequestId(request);
+    const path = readRequestPath(request);
+    const timestamp = new Date().toISOString();
+
+    const body = resolveException(
       exception,
+      path,
+      timestamp,
       this.config.get('NODE_ENV', { infer: true }),
     );
 
     if (
-      isServerFailure(resolved.status) &&
+      isServerFailure(body.statusCode) &&
       !(exception instanceof HealthUnavailableException)
     ) {
       logServerFailure(exception, requestId);
@@ -68,51 +75,83 @@ export class ResponseExceptionFilter implements ExceptionFilter {
       return;
     }
 
-    response.status(resolved.status).json(resolved.body);
+    response.status(body.statusCode).json(body);
   }
 }
 
-function resolveException(exception: unknown, nodeEnv: NodeEnv): ResolvedError {
+function resolveException(
+  exception: unknown,
+  path: string,
+  timestamp: string,
+  nodeEnv: NodeEnv,
+): ErrorResponse {
   if (exception instanceof HttpException) {
-    return {
-      status: exception.getStatus(),
-      body: httpExceptionBody(exception),
-    };
+    const statusCode = exception.getStatus();
+
+    if (statusCode === 500) {
+      return createErrorResponse(
+        statusCode,
+        unexpectedClientMessage(exception, nodeEnv),
+        path,
+        timestamp,
+      );
+    }
+
+    return httpExceptionBody(exception, statusCode, path, timestamp);
   }
 
-  return {
-    status: HttpStatus.INTERNAL_SERVER_ERROR,
-    body: {
-      success: false,
-      message: unexpectedClientMessage(exception, nodeEnv),
-      errors: [],
-    },
-  };
+  return createErrorResponse(
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    unexpectedClientMessage(exception, nodeEnv),
+    path,
+    timestamp,
+  );
 }
 
-function httpExceptionBody(exception: HttpException): ErrorResponse {
+function httpExceptionBody(
+  exception: HttpException,
+  statusCode: number,
+  path: string,
+  timestamp: string,
+): ErrorResponse {
   const raw = exception.getResponse();
   const record = isRecord(raw) ? raw : undefined;
-  const messages = readMessages(record === undefined ? raw : record.message);
+  const rawMessage = record === undefined ? raw : record.message;
 
-  const body: ErrorResponse =
-    messages !== undefined && messages.length > 1
-      ? {
-          success: false,
-          message: summary(record, exception),
-          errors: messages.map((message) => ({ message })),
-        }
-      : {
-          success: false,
-          message: messages?.[0] ?? summary(record, exception),
-          errors: [],
-        };
+  const errors = Array.isArray(rawMessage) ? readMessages(rawMessage) : [];
+
+  const body = createErrorResponse(
+    statusCode,
+    errors.length > 0
+      ? VALIDATION_FAILED_MESSAGE
+      : (readSingleMessage(rawMessage) ?? summary(record, exception)),
+    path,
+    timestamp,
+    errors,
+  );
 
   if (exception instanceof HealthUnavailableException) {
     body.data = exception.report;
   }
 
   return body;
+}
+
+function createErrorResponse(
+  statusCode: number,
+  message: string,
+  path: string,
+  timestamp: string,
+  errors: string[] = [],
+): ErrorResponse {
+  return {
+    statusCode,
+    success: false,
+    message,
+    errors,
+    path,
+    timestamp,
+  };
 }
 
 function summary(
@@ -158,6 +197,18 @@ function readRequestId(request: RequestIdState): string | undefined {
     : undefined;
 }
 
+function readRequestPath(request: HttpErrorRequest): string {
+  if (typeof request.originalUrl === 'string' && request.originalUrl !== '') {
+    return request.originalUrl;
+  }
+
+  if (typeof request.url === 'string') {
+    return request.url;
+  }
+
+  return '';
+}
+
 function safeExceptionMessage(exception: unknown): string | undefined {
   if (exception instanceof Error && exception.message.trim() !== '') {
     return exception.message;
@@ -170,21 +221,20 @@ function safeExceptionMessage(exception: unknown): string | undefined {
   return undefined;
 }
 
-function readMessages(value: unknown): string[] | undefined {
-  if (typeof value === 'string') {
-    const message = value.trim();
-    return message === '' ? undefined : [message];
-  }
-
-  if (!Array.isArray(value)) {
+function readSingleMessage(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
     return undefined;
   }
 
-  const messages = value.flatMap((item: unknown) =>
-    typeof item === 'string' && item.trim() !== '' ? [item.trim()] : [],
-  );
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
 
-  return messages.length > 0 ? messages : undefined;
+function readMessages(values: unknown[]): string[] {
+  return values.flatMap((item: unknown) => {
+    const message = readSingleMessage(item);
+    return message === undefined ? [] : [message];
+  });
 }
 
 function isServerFailure(status: number): boolean {

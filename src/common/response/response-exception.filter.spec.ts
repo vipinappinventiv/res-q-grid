@@ -1,19 +1,26 @@
 import {
   ArgumentsHost,
   BadRequestException,
+  ConflictException,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig, NodeEnv } from '../../config/env.validation';
 import {
+  REGISTER_CONFLICT_MESSAGE,
+  REGISTER_EMAIL_DELIVERY_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
   UNEXPECTED_ERROR_MESSAGE,
   UNEXPECTED_FAILURE_LOG,
+  VALIDATION_FAILED_MESSAGE,
 } from '../../constants/messages.constants';
 import { HealthUnavailableException } from '../../modules/health/health-unavailable.exception';
 import type { HealthReport } from '../../modules/health/health.types';
 import { ResponseExceptionFilter } from './response-exception.filter';
+
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 const unreadyReport: HealthReport = {
   status: 'degraded',
@@ -37,21 +44,29 @@ describe('ResponseExceptionFilter', () => {
   });
 
   it('maps a known HTTP error and does not log it', () => {
-    const { host, status, json } = buildHost();
+    const { host, status, json } = buildHost(false, 'http', undefined, '/');
 
     filterFor('development').catch(new NotFoundException('Cannot GET /'), host);
 
     expect(status).toHaveBeenCalledWith(404);
     expect(json).toHaveBeenCalledWith({
+      statusCode: 404,
       success: false,
       message: 'Cannot GET /',
       errors: [],
+      path: '/',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
     });
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('maps HealthUnavailableException to 503 with report data and does not log', () => {
-    const { host, status, json } = buildHost();
+    const { host, status, json } = buildHost(
+      false,
+      'http',
+      undefined,
+      '/health',
+    );
 
     filterFor('development').catch(
       new HealthUnavailableException(unreadyReport),
@@ -60,38 +75,103 @@ describe('ResponseExceptionFilter', () => {
 
     expect(status).toHaveBeenCalledWith(503);
     expect(json).toHaveBeenCalledWith({
+      statusCode: 503,
       success: false,
       message: SERVICE_UNAVAILABLE_MESSAGE,
       errors: [],
+      path: '/health',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
       data: unreadyReport,
     });
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('keeps each itemized HTTP message', () => {
-    const { host, status, json } = buildHost();
-
+  it('maps ConflictException and ServiceUnavailableException with empty errors', () => {
+    const conflict = buildHost(
+      false,
+      'http',
+      undefined,
+      '/api/v1/auth/register',
+    );
     filterFor('development').catch(
-      new BadRequestException([
-        'quantity must be positive',
-        'unit is required',
-      ]),
-      host,
+      new ConflictException(REGISTER_CONFLICT_MESSAGE),
+      conflict.host,
     );
 
-    expect(status).toHaveBeenCalledWith(400);
-    expect(json).toHaveBeenCalledWith({
+    expect(conflict.status).toHaveBeenCalledWith(409);
+    expect(conflict.json).toHaveBeenCalledWith({
+      statusCode: 409,
       success: false,
-      message: 'Bad Request',
+      message: REGISTER_CONFLICT_MESSAGE,
+      errors: [],
+      path: '/api/v1/auth/register',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+    });
+
+    const unavailable = buildHost(
+      false,
+      'http',
+      undefined,
+      '/api/v1/auth/register',
+    );
+    filterFor('development').catch(
+      new ServiceUnavailableException(REGISTER_EMAIL_DELIVERY_MESSAGE),
+      unavailable.host,
+    );
+
+    expect(unavailable.status).toHaveBeenCalledWith(503);
+    expect(unavailable.json).toHaveBeenCalledWith({
+      statusCode: 503,
+      success: false,
+      message: REGISTER_EMAIL_DELIVERY_MESSAGE,
+      errors: [],
+      path: '/api/v1/auth/register',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+    });
+  });
+
+  it('keeps all validation messages in errors for single and multiple errors', () => {
+    const single = buildHost(false, 'http', undefined, '/api/v1/auth/register');
+    filterFor('development').catch(
+      new BadRequestException(['property emails should not exist']),
+      single.host,
+    );
+
+    expect(single.status).toHaveBeenCalledWith(400);
+    expect(single.json).toHaveBeenCalledWith({
+      statusCode: 400,
+      success: false,
+      message: VALIDATION_FAILED_MESSAGE,
+      errors: ['property emails should not exist'],
+      path: '/api/v1/auth/register',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+    });
+
+    const multi = buildHost(false, 'http', undefined, '/api/v1/auth/register');
+    filterFor('development').catch(
+      new BadRequestException([
+        'property emails should not exist',
+        'property emailsTwo should not exist',
+      ]),
+      multi.host,
+    );
+
+    expect(multi.status).toHaveBeenCalledWith(400);
+    expect(multi.json).toHaveBeenCalledWith({
+      statusCode: 400,
+      success: false,
+      message: VALIDATION_FAILED_MESSAGE,
       errors: [
-        { message: 'quantity must be positive' },
-        { message: 'unit is required' },
+        'property emails should not exist',
+        'property emailsTwo should not exist',
       ],
+      path: '/api/v1/auth/register',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
     });
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('returns an unexpected error message outside production and logs the stack', () => {
+  it('returns the real unexpected error message outside production and logs the stack', () => {
     const { host, status, json } = buildHost();
     const error = new Error('column quantity does not exist');
 
@@ -99,9 +179,12 @@ describe('ResponseExceptionFilter', () => {
 
     expect(status).toHaveBeenCalledWith(500);
     expect(json).toHaveBeenCalledWith({
+      statusCode: 500,
       success: false,
       message: 'column quantity does not exist',
       errors: [],
+      path: '/api/v1/test',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
     });
     expect(errorSpy).toHaveBeenCalledWith(
       'column quantity does not exist',
@@ -117,9 +200,12 @@ describe('ResponseExceptionFilter', () => {
     filterFor('production').catch(error, host);
 
     expect(json).toHaveBeenCalledWith({
+      statusCode: 500,
       success: false,
       message: UNEXPECTED_ERROR_MESSAGE,
       errors: [],
+      path: '/api/v1/test',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
     });
     expect(errorSpy).toHaveBeenCalledWith(
       'column quantity does not exist',
@@ -134,9 +220,12 @@ describe('ResponseExceptionFilter', () => {
     filterFor('development').catch({ password: 'secret' }, host);
 
     expect(json).toHaveBeenCalledWith({
+      statusCode: 500,
       success: false,
       message: UNEXPECTED_ERROR_MESSAGE,
       errors: [],
+      path: '/api/v1/test',
+      timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
     });
     expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('secret');
     expect(errorSpy).toHaveBeenCalledWith(
@@ -212,13 +301,14 @@ function buildHost(
   headersSent = false,
   type: 'http' | 'rpc' = 'http',
   requestId?: string,
+  originalUrl = '/api/v1/test',
 ) {
   const json = jest.fn();
   const status = jest.fn(() => ({ json }));
   const host = {
     getType: () => type,
     switchToHttp: () => ({
-      getRequest: () => ({ requestId }),
+      getRequest: () => ({ requestId, originalUrl }),
       getResponse: () => ({ headersSent, status, json }),
     }),
   } as ArgumentsHost;
