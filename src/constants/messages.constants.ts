@@ -86,3 +86,5 @@ export const LOGIN_SUMMARY =
 export const LOGIN_SUCCESS_MESSAGE = 'Signed in successfully.';
 
 export const LOGIN_INVALID_MESSAGE = 'Invalid email/phone or password.';
+
+export const SESSION_UNAUTHORIZED_MESSAGE = 'Authentication required.';

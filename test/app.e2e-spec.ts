@@ -1,11 +1,15 @@
 import {
   ConflictException,
+  Controller,
+  Get,
   HttpException,
   HttpStatus,
   INestApplication,
   Logger,
+  Module,
   ServiceUnavailableException,
   UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -23,13 +27,21 @@ import {
   REGISTER_EMAIL_DELIVERY_MESSAGE,
   RESEND_OTP_SUCCESS_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
+  SESSION_UNAUTHORIZED_MESSAGE,
   VALIDATION_FAILED_MESSAGE,
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
 } from './../src/constants/messages.constants';
+import { DatabaseService } from './../src/database/database.service';
+import { AuthModule } from './../src/modules/auth/auth.module';
 import { AuthService } from './../src/modules/auth/auth.service';
+import {
+  CurrentAuth,
+  SessionAuthGuard,
+} from './../src/modules/auth/session-auth.guard';
+import type { AuthenticatedSessionContext } from './../src/modules/auth/session-auth.types';
 import { HealthService } from './../src/modules/health/health.service';
 import type { HealthReport } from './../src/modules/health/health.types';
 
@@ -698,6 +710,125 @@ describe('POST /api/v1/auth/login (e2e)', () => {
           path: loginPath,
           timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
         });
+      });
+  });
+});
+
+@Controller('session-auth-probe')
+class SessionAuthProbeController {
+  @Get()
+  @UseGuards(SessionAuthGuard)
+  probe(@CurrentAuth() auth: AuthenticatedSessionContext) {
+    return {
+      userId: auth.userId,
+      sessionId: auth.sessionId,
+      email: auth.user.email,
+    };
+  }
+}
+
+@Module({
+  imports: [AuthModule],
+  controllers: [SessionAuthProbeController],
+})
+class SessionAuthProbeModule {}
+
+describe('SessionAuthGuard (e2e)', () => {
+  let app: INestApplication<App>;
+  let sessionRows: Array<{
+    sessionId: string;
+    expiresAt: Date;
+    revokedAt: Date | null;
+    userId: string;
+    fullName: string;
+    email: string;
+    phone: string;
+    platformRole: 'USER';
+    status: 'ACTIVE' | 'SUSPENDED';
+    otpVerifiedAt: Date;
+  }>;
+
+  const probePath = `/${API_PREFIX}/session-auth-probe`;
+
+  beforeEach(async () => {
+    sessionRows = [];
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule, SessionAuthProbeModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(DatabaseService)
+      .useValue({
+        db: {
+          select: jest.fn(() => ({
+            from: jest.fn(() => ({
+              innerJoin: jest.fn(() => ({
+                where: jest.fn(() => ({
+                  limit: jest.fn(() => Promise.resolve([...sessionRows])),
+                })),
+              })),
+            })),
+          })),
+        },
+        ping: jest.fn().mockResolvedValue(undefined),
+        onModuleDestroy: jest.fn().mockResolvedValue(undefined),
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns 401 without a valid session', () => {
+    return request(app.getHttpServer())
+      .get(probePath)
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: SESSION_UNAUTHORIZED_MESSAGE,
+          errors: [],
+          path: probePath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('reaches the controller with a valid session', () => {
+    sessionRows = [
+      {
+        sessionId: 'session-1',
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        userId: 'user-1',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ];
+
+    return request(app.getHttpServer())
+      .get(probePath)
+      .set('Authorization', 'Bearer opaque-session-token')
+      .expect(200)
+      .expect({
+        success: true,
+        message: 'Operation completed successfully',
+        data: {
+          userId: 'user-1',
+          sessionId: 'session-1',
+          email: 'ada@example.com',
+        },
       });
   });
 });
