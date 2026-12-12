@@ -14,6 +14,7 @@ import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { EmailModule } from './modules/notifications/email/email.module';
+import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { OtpModule } from './modules/otp/otp.module';
 import { RedisModule } from './redis/redis.module';
 
@@ -31,6 +32,7 @@ import { RedisModule } from './redis/redis.module';
     OtpModule,
     EmailModule,
     AuthModule,
+    OrganizationsModule,
     HealthModule,
     loggerModule(),
   ],

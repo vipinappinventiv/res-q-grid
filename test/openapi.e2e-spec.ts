@@ -16,6 +16,7 @@ import {
   HEALTH_CHECK_SUMMARY,
   LOGIN_SUMMARY,
   LOGOUT_SUMMARY,
+  ORGANIZATION_TYPES_SUMMARY,
   PROFILE_SUMMARY,
   REGISTER_SUMMARY,
   RESEND_OTP_SUMMARY,
@@ -57,6 +58,13 @@ describe('OpenAPI (e2e)', () => {
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/profile`, 'get'),
       ).toBe(PROFILE_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/types`,
+          'get',
+        ),
+      ).toBe(ORGANIZATION_TYPES_SUMMARY);
 
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)

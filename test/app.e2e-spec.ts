@@ -33,6 +33,7 @@ import {
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
   LOGOUT_SUCCESS_MESSAGE,
+  ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   PROFILE_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
@@ -1262,5 +1263,131 @@ describe('GET /api/v1/auth/profile (e2e)', () => {
       .expect((response: { body: { data: { organizations: unknown[] } } }) => {
         expect(response.body.data.organizations).toEqual([]);
       });
+  });
+});
+
+describe('GET /api/v1/organizations/types (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+
+  const typesPath = `/${API_PREFIX}/organizations/types`;
+  const token = 'opaque-session-token-org-types';
+
+  beforeEach(async () => {
+    store = [];
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-org-types',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  it('returns 401 without a token', () => {
+    return request(app.getHttpServer())
+      .get(typesPath)
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: SESSION_UNAUTHORIZED_MESSAGE,
+          errors: [],
+          path: typesPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 401 with an invalid token', () => {
+    return request(app.getHttpServer())
+      .get(typesPath)
+      .set('Authorization', 'Bearer unknown-token')
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+      });
+  });
+
+  it('returns participation types for a valid session', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .get(typesPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect(
+        (response: {
+          body: {
+            success: boolean;
+            message: string;
+            data: {
+              participationTypes: Array<{
+                key: string;
+                organizationTypes: Array<{
+                  value: string;
+                  capability: string;
+                }>;
+              }>;
+            };
+          };
+        }) => {
+          expect(response.body.success).toBe(true);
+          expect(response.body.message).toBe(
+            ORGANIZATION_TYPES_SUCCESS_MESSAGE,
+          );
+          expect(
+            response.body.data.participationTypes.map((group) => group.key),
+          ).toEqual([
+            'HOUSEHOLD',
+            'BUSINESS',
+            'NGO',
+            'TRANSPORT',
+            'COLLECTION_CENTER',
+          ]);
+          expect(
+            response.body.data.participationTypes.find(
+              (group) => group.key === 'COLLECTION_CENTER',
+            )?.organizationTypes[0],
+          ).toEqual({
+            value: 'COLLECTION_CENTER',
+            label: 'Collection Center',
+            capability: 'RECEIVE',
+          });
+          expect(
+            response.body.data.participationTypes.find(
+              (group) => group.key === 'TRANSPORT',
+            )?.organizationTypes[0]?.capability,
+          ).toBe('TRANSPORT');
+          expect(JSON.stringify(response.body)).not.toContain('VOLUNTEER');
+        },
+      );
   });
 });

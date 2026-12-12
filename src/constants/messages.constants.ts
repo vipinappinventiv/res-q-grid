@@ -99,3 +99,9 @@ export const PROFILE_SUMMARY =
 export const PROFILE_SUCCESS_MESSAGE = 'Profile fetched successfully.';
 
 export const USER_NOT_FOUND_MESSAGE = 'User not found.';
+
+export const ORGANIZATION_TYPES_SUMMARY =
+  'List participation groups and organization types for onboarding';
+
+export const ORGANIZATION_TYPES_SUCCESS_MESSAGE =
+  'Organization types fetched successfully.';
