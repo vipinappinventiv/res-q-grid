@@ -19,6 +19,7 @@ import { AppModule } from './../src/app.module';
 import { API_PREFIX, HEALTH_ROUTE } from './../src/constants/api.constants';
 import { APP_NAME } from './../src/constants/app.constants';
 import { REQUEST_ID_HEADER } from './../src/constants/http.constants';
+import { hashSessionToken } from './../src/common/session/session-token';
 import {
   API_RUNNING_MESSAGE,
   HEALTH_CHECK_MESSAGE,
@@ -31,6 +32,7 @@ import {
   VALIDATION_FAILED_MESSAGE,
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
+  LOGOUT_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
 } from './../src/constants/messages.constants';
@@ -827,6 +829,239 @@ describe('SessionAuthGuard (e2e)', () => {
         data: {
           userId: 'user-1',
           sessionId: 'session-1',
+          email: 'ada@example.com',
+        },
+      });
+  });
+});
+
+type E2eSessionRow = {
+  tokenHash: string;
+  sessionId: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  userId: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  platformRole: 'USER';
+  status: 'ACTIVE';
+  otpVerifiedAt: Date;
+};
+
+function extractSqlParam(condition: unknown): string | undefined {
+  if (condition === null || typeof condition !== 'object') {
+    return undefined;
+  }
+
+  const chunks = (condition as { queryChunks?: unknown[] }).queryChunks;
+  if (!Array.isArray(chunks)) {
+    return undefined;
+  }
+
+  for (const chunk of chunks) {
+    if (
+      chunk !== null &&
+      typeof chunk === 'object' &&
+      'encoder' in chunk &&
+      'value' in chunk &&
+      typeof (chunk as { value: unknown }).value === 'string'
+    ) {
+      return (chunk as { value: string }).value;
+    }
+  }
+
+  return undefined;
+}
+
+function createSessionDatabaseMock(store: E2eSessionRow[]) {
+  return {
+    db: {
+      select: jest.fn(() => ({
+        from: jest.fn(() => ({
+          innerJoin: jest.fn(() => ({
+            where: jest.fn((condition: unknown) => ({
+              limit: jest.fn(() => {
+                const tokenHash = extractSqlParam(condition);
+                const row = store.find(
+                  (session) => session.tokenHash === tokenHash,
+                );
+                if (row === undefined) {
+                  return Promise.resolve([]);
+                }
+
+                return Promise.resolve([
+                  {
+                    sessionId: row.sessionId,
+                    expiresAt: row.expiresAt,
+                    revokedAt: row.revokedAt,
+                    userId: row.userId,
+                    fullName: row.fullName,
+                    email: row.email,
+                    phone: row.phone,
+                    platformRole: row.platformRole,
+                    status: row.status,
+                    otpVerifiedAt: row.otpVerifiedAt,
+                  },
+                ]);
+              }),
+            })),
+          })),
+        })),
+      })),
+      update: jest.fn(() => ({
+        set: jest.fn((values: Record<string, unknown>) => ({
+          where: jest.fn((condition: unknown) => {
+            const sessionId = extractSqlParam(condition);
+            const row = store.find(
+              (session) => session.sessionId === sessionId,
+            );
+            if (row !== undefined && 'revokedAt' in values) {
+              row.revokedAt = values.revokedAt as Date;
+            }
+            return Promise.resolve(undefined);
+          }),
+        })),
+      })),
+    },
+    ping: jest.fn().mockResolvedValue(undefined),
+    onModuleDestroy: jest.fn().mockResolvedValue(undefined),
+  };
+}
+
+describe('POST /api/v1/auth/logout (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+
+  const logoutPath = `/${API_PREFIX}/auth/logout`;
+  const probePath = `/${API_PREFIX}/session-auth-probe`;
+  const tokenA = 'opaque-session-token-a';
+  const tokenB = 'opaque-session-token-b';
+
+  beforeEach(async () => {
+    store = [];
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule, SessionAuthProbeModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(
+    token: string,
+    sessionId: string,
+    overrides: Partial<E2eSessionRow> = {},
+  ): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId,
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      ...overrides,
+    });
+  }
+
+  it('returns 401 without a token', () => {
+    return request(app.getHttpServer())
+      .post(logoutPath)
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: SESSION_UNAUTHORIZED_MESSAGE,
+          errors: [],
+          path: logoutPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+      });
+  });
+
+  it('returns 401 with an invalid token', () => {
+    return request(app.getHttpServer())
+      .post(logoutPath)
+      .set('Authorization', 'Bearer unknown-token')
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+      });
+  });
+
+  it('returns success for a valid token', () => {
+    pushSession(tokenA, 'session-1');
+
+    return request(app.getHttpServer())
+      .post(logoutPath)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200)
+      .expect({
+        success: true,
+        message: LOGOUT_SUCCESS_MESSAGE,
+        data: null,
+      })
+      .expect(() => {
+        expect(store[0]?.revokedAt).toBeInstanceOf(Date);
+      });
+  });
+
+  it('rejects the same token on a subsequent protected request', async () => {
+    pushSession(tokenA, 'session-1');
+
+    await request(app.getHttpServer())
+      .post(logoutPath)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get(probePath)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+      });
+  });
+
+  it('keeps another active session for the same user valid', async () => {
+    pushSession(tokenA, 'session-1');
+    pushSession(tokenB, 'session-2');
+
+    await request(app.getHttpServer())
+      .post(logoutPath)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+
+    expect(store[0]?.revokedAt).toBeInstanceOf(Date);
+    expect(store[1]?.revokedAt).toBeNull();
+
+    await request(app.getHttpServer())
+      .get(probePath)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(200)
+      .expect({
+        success: true,
+        message: 'Operation completed successfully',
+        data: {
+          userId: 'user-1',
+          sessionId: 'session-2',
           email: 'ada@example.com',
         },
       });

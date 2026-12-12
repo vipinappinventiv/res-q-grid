@@ -15,6 +15,7 @@ import {
   API_RUNNING_SUMMARY,
   HEALTH_CHECK_SUMMARY,
   LOGIN_SUMMARY,
+  LOGOUT_SUMMARY,
   REGISTER_SUMMARY,
   RESEND_OTP_SUMMARY,
   VERIFY_OTP_SUMMARY,
@@ -49,6 +50,9 @@ describe('OpenAPI (e2e)', () => {
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/login`, 'post'),
       ).toBe(LOGIN_SUMMARY);
+      expect(
+        operationSummary(spec.text, `/${API_PREFIX}/auth/logout`, 'post'),
+      ).toBe(LOGOUT_SUMMARY);
 
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)

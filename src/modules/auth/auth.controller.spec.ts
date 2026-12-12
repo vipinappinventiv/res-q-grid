@@ -1,6 +1,7 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import {
   LOGIN_SUCCESS_MESSAGE,
+  LOGOUT_SUCCESS_MESSAGE,
   REGISTER_SUCCESS_MESSAGE,
   RESEND_OTP_SUCCESS_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
@@ -11,6 +12,7 @@ import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { ResendOtpDto } from './dto/resend-otp.dto';
 import type { VerifyOtpDto } from './dto/verify-otp.dto';
+import type { AuthenticatedSessionContext } from './session-auth.types';
 
 describe('AuthController', () => {
   const dto: RegisterDto = {
@@ -155,5 +157,29 @@ describe('AuthController', () => {
     await expect(controller.login(loginDto)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  it('delegates logout to AuthService with the authenticated context', async () => {
+    const authContext: AuthenticatedSessionContext = {
+      userId: 'user-1',
+      sessionId: 'session-1',
+      user: {
+        id: 'user-1',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+    const auth = {
+      logout: jest.fn().mockResolvedValue(null),
+    };
+    const controller = new AuthController(auth as unknown as AuthService);
+
+    await expect(controller.logout(authContext)).resolves.toBeNull();
+    expect(auth.logout).toHaveBeenCalledWith(authContext);
+    expect(LOGOUT_SUCCESS_MESSAGE.length).toBeGreaterThan(0);
   });
 });

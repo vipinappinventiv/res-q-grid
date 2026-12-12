@@ -68,6 +68,12 @@ describe('AuthService', () => {
   let updateSet: Record<string, unknown> | undefined;
   let insertShouldFailWithUnique: boolean;
   let sessionInsertShouldFail: boolean;
+  let sessionUpdateShouldFail: boolean;
+  let sessionStore: Array<{
+    id: string;
+    userId: string;
+    revokedAt: Date | null;
+  }>;
   let transactionShouldFail: boolean;
   let database: { db: Record<string, jest.Mock> };
   let otp: {
@@ -89,6 +95,8 @@ describe('AuthService', () => {
     updateSet = undefined;
     insertShouldFailWithUnique = false;
     sessionInsertShouldFail = false;
+    sessionUpdateShouldFail = false;
+    sessionStore = [];
     transactionShouldFail = false;
 
     database = {
@@ -172,7 +180,22 @@ describe('AuthService', () => {
           set: jest.fn((values: Record<string, unknown>) => {
             updateSet = values;
             return {
-              where: jest.fn(() => {
+              where: jest.fn((condition: unknown) => {
+                if ('revokedAt' in values) {
+                  if (sessionUpdateShouldFail) {
+                    return Promise.reject(new Error('database failed'));
+                  }
+
+                  const sessionId = extractSqlParam(condition);
+                  const target = sessionStore.find(
+                    (session) => session.id === sessionId,
+                  );
+                  if (target !== undefined) {
+                    target.revokedAt = values.revokedAt as Date;
+                  }
+                  return Promise.resolve(undefined);
+                }
+
                 const target = rows.find((row) => row.id === 'user-pending');
                 if (target !== undefined && updateSet !== undefined) {
                   target.fullName = String(updateSet.fullName);
@@ -1415,4 +1438,89 @@ describe('AuthService', () => {
       });
     });
   });
+
+  describe('logout', () => {
+    const authContext = {
+      userId: 'user-1',
+      sessionId: 'session-1',
+      user: {
+        id: 'user-1',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        platformRole: 'USER' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+
+    beforeEach(() => {
+      sessionStore = [
+        { id: 'session-1', userId: 'user-1', revokedAt: null },
+        { id: 'session-2', userId: 'user-1', revokedAt: null },
+      ];
+    });
+
+    it('revokes the current session and returns null', async () => {
+      await expect(service.logout(authContext)).resolves.toBeNull();
+
+      expect(updateSet?.revokedAt).toBeInstanceOf(Date);
+      expect(sessionStore[0]?.revokedAt).toBeInstanceOf(Date);
+    });
+
+    it('revokes only the authenticated sessionId', async () => {
+      await service.logout(authContext);
+
+      expect(sessionStore[0]?.id).toBe('session-1');
+      expect(sessionStore[0]?.revokedAt).toBeInstanceOf(Date);
+      expect(sessionStore[1]?.id).toBe('session-2');
+      expect(sessionStore[1]?.revokedAt).toBeNull();
+    });
+
+    it('is idempotent when the session is already revoked', async () => {
+      const first = sessionStore[0];
+      if (first === undefined) {
+        throw new Error('expected session-1 fixture');
+      }
+      first.revokedAt = new Date('2026-01-02T00:00:00.000Z');
+
+      await expect(service.logout(authContext)).resolves.toBeNull();
+      expect(sessionStore[0]?.revokedAt).toBeInstanceOf(Date);
+      expect(sessionStore[1]?.revokedAt).toBeNull();
+    });
+
+    it('propagates database update failures', async () => {
+      sessionUpdateShouldFail = true;
+
+      await expect(service.logout(authContext)).rejects.toThrow(
+        'database failed',
+      );
+      expect(sessionStore[0]?.revokedAt).toBeNull();
+    });
+  });
 });
+
+function extractSqlParam(condition: unknown): string | undefined {
+  if (condition === null || typeof condition !== 'object') {
+    return undefined;
+  }
+
+  const chunks = (condition as { queryChunks?: unknown[] }).queryChunks;
+  if (!Array.isArray(chunks)) {
+    return undefined;
+  }
+
+  for (const chunk of chunks) {
+    if (
+      chunk !== null &&
+      typeof chunk === 'object' &&
+      'encoder' in chunk &&
+      'value' in chunk &&
+      typeof (chunk as { value: unknown }).value === 'string'
+    ) {
+      return (chunk as { value: string }).value;
+    }
+  }
+
+  return undefined;
+}

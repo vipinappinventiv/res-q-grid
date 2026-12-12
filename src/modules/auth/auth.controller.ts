@@ -1,4 +1,11 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiConflictResponse,
   ApiCreatedResponse,
@@ -14,6 +21,8 @@ import {
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
   LOGIN_SUMMARY,
+  LOGOUT_SUCCESS_MESSAGE,
+  LOGOUT_SUMMARY,
   OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
   REGISTER_EMAIL_DELIVERY_MESSAGE,
@@ -21,6 +30,7 @@ import {
   REGISTER_SUMMARY,
   RESEND_OTP_SUCCESS_MESSAGE,
   RESEND_OTP_SUMMARY,
+  SESSION_UNAUTHORIZED_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
   VERIFY_OTP_SUMMARY,
@@ -36,6 +46,8 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { CurrentAuth, SessionAuthGuard } from './session-auth.guard';
+import type { AuthenticatedSessionContext } from './session-auth.types';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -233,5 +245,34 @@ export class AuthController {
   @ResponseMessage(LOGIN_SUCCESS_MESSAGE)
   login(@Body() body: LoginDto): Promise<LoginResult> {
     return this.auth.login(body);
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  @ApiOperation({ summary: LOGOUT_SUMMARY })
+  @ApiOkResponse({
+    description: 'Current session revoked.',
+    schema: {
+      example: {
+        success: true,
+        message: LOGOUT_SUCCESS_MESSAGE,
+        data: null,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(LOGOUT_SUCCESS_MESSAGE)
+  logout(@CurrentAuth() auth: AuthenticatedSessionContext): Promise<null> {
+    return this.auth.logout(auth);
   }
 }

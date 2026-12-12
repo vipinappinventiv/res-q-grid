@@ -88,3 +88,7 @@ export const LOGIN_SUCCESS_MESSAGE = 'Signed in successfully.';
 export const LOGIN_INVALID_MESSAGE = 'Invalid email/phone or password.';
 
 export const SESSION_UNAUTHORIZED_MESSAGE = 'Authentication required.';
+
+export const LOGOUT_SUMMARY = 'Sign out and revoke the current session';
+
+export const LOGOUT_SUCCESS_MESSAGE = 'Signed out successfully.';

@@ -46,6 +46,7 @@ import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { ResendOtpDto } from './dto/resend-otp.dto';
 import type { VerifyOtpDto } from './dto/verify-otp.dto';
+import type { AuthenticatedSessionContext } from './session-auth.types';
 
 type UserRow = typeof users.$inferSelect;
 
@@ -282,6 +283,18 @@ export class AuthService {
       organizations: context.organizations,
       onboarding: context.onboarding,
     };
+  }
+
+  /**
+   * Revokes only the caller's current session. Idempotent if already revoked.
+   */
+  async logout(auth: AuthenticatedSessionContext): Promise<null> {
+    await this.database.db
+      .update(sessions)
+      .set({ revokedAt: new Date() })
+      .where(eq(sessions.id, auth.sessionId));
+
+    return null;
   }
 
   /**
