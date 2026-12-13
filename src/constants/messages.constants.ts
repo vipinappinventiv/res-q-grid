@@ -63,10 +63,10 @@ export const REGISTER_EMAIL_DELIVERY_MESSAGE =
   'Unable to send the verification email. Please try again.';
 
 export const RESEND_OTP_SUMMARY =
-  'Resend the registration verification OTP for a pending account';
+  'Resend an OTP for registration or password reset';
 
 export const RESEND_OTP_SUCCESS_MESSAGE =
-  'If a pending registration exists for this email, a verification code was sent.';
+  'If eligible, a verification code was sent to this email.';
 
 export const OTP_RESEND_COOLDOWN_MESSAGE =
   'Please wait before requesting another verification code.';
@@ -79,6 +79,30 @@ export const VERIFY_OTP_SUCCESS_MESSAGE =
 
 export const VERIFY_OTP_INVALID_MESSAGE =
   'Invalid or expired verification code.';
+
+export const FORGOT_PASSWORD_SUMMARY =
+  'Request a password-reset OTP for an eligible account';
+
+export const FORGOT_PASSWORD_SUCCESS_MESSAGE =
+  'If an eligible account exists for this email, a password reset code was sent.';
+
+export const VERIFY_PASSWORD_RESET_OTP_SUMMARY =
+  'Verify the password-reset OTP and issue a short-lived reset token';
+
+export const VERIFY_PASSWORD_RESET_OTP_SUCCESS_MESSAGE =
+  'Password reset code verified successfully.';
+
+export const VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE =
+  'Invalid or expired password reset code.';
+
+export const RESET_PASSWORD_SUMMARY =
+  'Set a new password using a password-reset authorization token';
+
+export const RESET_PASSWORD_SUCCESS_MESSAGE =
+  'Password updated successfully. Please sign in.';
+
+export const RESET_PASSWORD_INVALID_MESSAGE =
+  'Invalid or expired password reset token.';
 
 export const LOGIN_SUMMARY =
   'Sign in with email or phone and create an authenticated session';

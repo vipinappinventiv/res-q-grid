@@ -24,6 +24,7 @@ describe('AuthController', () => {
 
   const resendDto: ResendOtpDto = {
     email: 'ada@example.com',
+    purpose: 'REGISTRATION',
   };
 
   const verifyDto: VerifyOtpDto = {

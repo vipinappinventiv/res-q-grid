@@ -7,6 +7,7 @@ import {
   EMAIL_SEND_FAILED_LOG,
   EMAIL_SEND_FAILED_MESSAGE,
 } from '../../../constants/messages.constants';
+import { passwordResetOtpEmail } from './templates/password-reset-otp';
 import { registrationOtpEmail } from './templates/registration-otp';
 
 @Injectable()
@@ -28,13 +29,25 @@ export class EmailService {
    * this service never logs it.
    */
   async sendRegistrationOtp(to: string, otp: string): Promise<void> {
-    const content = registrationOtpEmail(otp);
+    await this.sendOtpEmail(to, registrationOtpEmail(otp));
+  }
 
+  /**
+   * Sends a password-reset OTP email. Callers supply the plaintext OTP;
+   * this service never logs it.
+   */
+  async sendPasswordResetOtp(to: string, otp: string): Promise<void> {
+    await this.sendOtpEmail(to, passwordResetOtpEmail(otp));
+  }
+
+  private async sendOtpEmail(
+    to: string,
+    content: { subject: string; html: string; text: string },
+  ): Promise<void> {
     try {
       const { error } = await this.resend.emails.send({
         from: this.fromEmail,
-        to: 'vipindubeyyy@gmail.com',
-        //to,
+        to,
         subject: content.subject,
         html: content.html,
         text: content.text,

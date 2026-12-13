@@ -18,11 +18,14 @@ import {
   LOGOUT_SUMMARY,
   CREATE_ORGANIZATION_LOCATION_SUMMARY,
   CREATE_ORGANIZATION_SUMMARY,
+  FORGOT_PASSWORD_SUMMARY,
   ORGANIZATION_TYPES_SUMMARY,
   PROFILE_SUMMARY,
   REGISTER_SUMMARY,
   RESEND_OTP_SUMMARY,
+  RESET_PASSWORD_SUMMARY,
   VERIFY_OTP_SUMMARY,
+  VERIFY_PASSWORD_RESET_OTP_SUMMARY,
 } from './../src/constants/messages.constants';
 import { SESSION_TTL_SECONDS_DEFAULT } from './../src/constants/session.constants';
 
@@ -51,6 +54,27 @@ describe('OpenAPI (e2e)', () => {
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/verify-otp`, 'post'),
       ).toBe(VERIFY_OTP_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/auth/forgot-password`,
+          'post',
+        ),
+      ).toBe(FORGOT_PASSWORD_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/auth/verify-password-reset-otp`,
+          'post',
+        ),
+      ).toBe(VERIFY_PASSWORD_RESET_OTP_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/auth/reset-password`,
+          'post',
+        ),
+      ).toBe(RESET_PASSWORD_SUMMARY);
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/login`, 'post'),
       ).toBe(LOGIN_SUMMARY);

@@ -14,16 +14,28 @@ import {
   OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_ACCOUNT_EXISTS_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
+  REGISTER_EMAIL_DELIVERY_MESSAGE,
   REGISTER_EMAIL_EXISTS_MESSAGE,
   REGISTER_IDENTITY_CONFLICT_MESSAGE,
   REGISTER_PHONE_EXISTS_MESSAGE,
+  RESET_PASSWORD_INVALID_MESSAGE,
   USER_NOT_FOUND_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
+  VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
 } from '../../constants/messages.constants';
-import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
+import {
+  OTP_PURPOSE_PASSWORD_RESET,
+  OTP_PURPOSE_REGISTRATION,
+} from '../../constants/otp.constants';
+import { PASSWORD_RESET_TOKEN_TTL_SECONDS } from '../../constants/password-reset.constants';
 import { SESSION_TTL_SECONDS_DEFAULT } from '../../constants/session.constants';
 import { DatabaseService } from '../../database/database.service';
-import { memberships, organizationLocations } from '../../database/schema';
+import {
+  memberships,
+  organizationLocations,
+  sessions as sessionsTable,
+  users,
+} from '../../database/schema';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
 import {
@@ -103,7 +115,14 @@ describe('AuthService', () => {
     clearResendCooldown: jest.Mock;
     verifyAndConsume: jest.Mock;
   };
-  let email: { sendRegistrationOtp: jest.Mock };
+  let email: {
+    sendRegistrationOtp: jest.Mock;
+    sendPasswordResetOtp: jest.Mock;
+  };
+  let redis: {
+    set: jest.Mock;
+    eval: jest.Mock;
+  };
   let service: AuthService;
 
   beforeEach(() => {
@@ -288,6 +307,12 @@ describe('AuthService', () => {
 
     email = {
       sendRegistrationOtp: jest.fn().mockResolvedValue(undefined),
+      sendPasswordResetOtp: jest.fn().mockResolvedValue(undefined),
+    };
+
+    redis = {
+      set: jest.fn().mockResolvedValue('OK'),
+      eval: jest.fn().mockResolvedValue('user-verified'),
     };
 
     const config = {
@@ -304,6 +329,7 @@ describe('AuthService', () => {
       database as unknown as DatabaseService,
       otp as unknown as OtpService,
       email as unknown as EmailService,
+      redis as unknown as import('../../redis/redis.service').RedisService,
       config,
     );
   });
@@ -636,7 +662,10 @@ describe('AuthService', () => {
       });
 
       await expect(
-        service.resendOtp({ email: '  Ada@Example.COM ' }),
+        service.resendOtp({
+          email: '  Ada@Example.COM ',
+          purpose: 'REGISTRATION',
+        }),
       ).resolves.toEqual({ email: normalized.email });
 
       expect(otp.acquireResendCooldown).toHaveBeenCalledWith(
@@ -655,7 +684,7 @@ describe('AuthService', () => {
 
     it('returns the same generic response for an unknown email', async () => {
       await expect(
-        service.resendOtp({ email: normalized.email }),
+        service.resendOtp({ email: normalized.email, purpose: 'REGISTRATION' }),
       ).resolves.toEqual({ email: normalized.email });
 
       expect(otp.acquireResendCooldown).not.toHaveBeenCalled();
@@ -676,7 +705,7 @@ describe('AuthService', () => {
       });
 
       await expect(
-        service.resendOtp({ email: normalized.email }),
+        service.resendOtp({ email: normalized.email, purpose: 'REGISTRATION' }),
       ).resolves.toEqual({ email: normalized.email });
 
       expect(otp.acquireResendCooldown).not.toHaveBeenCalled();
@@ -698,7 +727,7 @@ describe('AuthService', () => {
       otp.acquireResendCooldown.mockResolvedValue(false);
 
       await expect(
-        service.resendOtp({ email: normalized.email }),
+        service.resendOtp({ email: normalized.email, purpose: 'REGISTRATION' }),
       ).rejects.toMatchObject({
         response: OTP_RESEND_COOLDOWN_MESSAGE,
         status: HttpStatus.TOO_MANY_REQUESTS,
@@ -723,7 +752,7 @@ describe('AuthService', () => {
       );
 
       await expect(
-        service.resendOtp({ email: normalized.email }),
+        service.resendOtp({ email: normalized.email, purpose: 'REGISTRATION' }),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
 
       expect(otp.clear).toHaveBeenCalledWith(
@@ -758,8 +787,8 @@ describe('AuthService', () => {
       });
 
       const results = await Promise.allSettled([
-        service.resendOtp({ email: normalized.email }),
-        service.resendOtp({ email: normalized.email }),
+        service.resendOtp({ email: normalized.email, purpose: 'REGISTRATION' }),
+        service.resendOtp({ email: normalized.email, purpose: 'REGISTRATION' }),
       ]);
 
       const fulfilled = results.filter(
@@ -1818,6 +1847,287 @@ describe('AuthService', () => {
       await expect(service.getProfile(authContext)).rejects.toThrow(
         'database failed',
       );
+    });
+  });
+
+  describe('forgotPassword and password reset', () => {
+    const password = 'CorrectHorseBattery!';
+    const newPassword = 'NewCorrectHorseBattery!';
+
+    async function pushVerifiedActiveUser(
+      overrides: Partial<TestUser> = {},
+    ): Promise<TestUser> {
+      const passwordHash = await argon2.hash(password, {
+        type: argon2.argon2id,
+      });
+      const user: TestUser = {
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash,
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+        ...overrides,
+      };
+      rows.push(user);
+      return user;
+    }
+
+    it('sends a password-reset OTP for a verified ACTIVE user', async () => {
+      await pushVerifiedActiveUser();
+
+      await expect(
+        service.forgotPassword({ email: '  Ada@Example.COM ' }),
+      ).resolves.toEqual({ email: normalized.email });
+
+      expect(otp.acquireResendCooldown).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+      );
+      expect(otp.issue).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+      );
+      expect(email.sendPasswordResetOtp).toHaveBeenCalledWith(
+        normalized.email,
+        '004281',
+      );
+      expect(email.sendRegistrationOtp).not.toHaveBeenCalled();
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('returns a generic response for unknown, unverified, and suspended users', async () => {
+      await expect(
+        service.forgotPassword({ email: normalized.email }),
+      ).resolves.toEqual({ email: normalized.email });
+
+      rows.push({
+        id: 'user-pending',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: null,
+      });
+      await expect(
+        service.forgotPassword({ email: normalized.email }),
+      ).resolves.toEqual({ email: normalized.email });
+
+      rows.length = 0;
+      await pushVerifiedActiveUser({ status: 'SUSPENDED' });
+      await expect(
+        service.forgotPassword({ email: normalized.email }),
+      ).resolves.toEqual({ email: normalized.email });
+
+      expect(otp.issue).not.toHaveBeenCalled();
+      expect(email.sendPasswordResetOtp).not.toHaveBeenCalled();
+    });
+
+    it('clears password-reset OTP and cooldown when email delivery fails', async () => {
+      await pushVerifiedActiveUser();
+      email.sendPasswordResetOtp.mockRejectedValue(
+        new Error(EMAIL_SEND_FAILED_MESSAGE),
+      );
+
+      await expect(
+        service.forgotPassword({ email: normalized.email }),
+      ).rejects.toMatchObject({
+        message: REGISTER_EMAIL_DELIVERY_MESSAGE,
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+      });
+      expect(otp.clear).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+      );
+      expect(otp.clearResendCooldown).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+      );
+    });
+
+    it('resends password-reset OTP with an isolated purpose and cooldown', async () => {
+      await pushVerifiedActiveUser();
+
+      await service.resendOtp({
+        email: normalized.email,
+        purpose: 'PASSWORD_RESET',
+      });
+
+      expect(otp.acquireResendCooldown).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+      );
+      expect(otp.issue).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+      );
+      expect(email.sendPasswordResetOtp).toHaveBeenCalled();
+    });
+
+    it('keeps registration and password-reset OTP purposes isolated', async () => {
+      await pushVerifiedActiveUser();
+      await service.forgotPassword({ email: normalized.email });
+
+      expect(otp.issue).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+      );
+      expect(otp.issue).not.toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_REGISTRATION,
+      );
+    });
+
+    it('issues a reset token after a valid password-reset OTP', async () => {
+      await pushVerifiedActiveUser();
+      const before = Date.now();
+
+      const result = await service.verifyPasswordResetOtp({
+        email: normalized.email,
+        otp: '004281',
+      });
+      const after = Date.now();
+
+      expect(otp.verifyAndConsume).toHaveBeenCalledWith(
+        'user-verified',
+        OTP_PURPOSE_PASSWORD_RESET,
+        '004281',
+      );
+      expect(result.resetToken.length).toBeGreaterThan(20);
+      expect(redis.set).toHaveBeenCalledWith(
+        expect.stringMatching(/^password-reset:[a-f0-9]{64}$/),
+        'user-verified',
+        PASSWORD_RESET_TOKEN_TTL_SECONDS,
+      );
+      expect(JSON.stringify(redis.set.mock.calls)).not.toContain(
+        result.resetToken,
+      );
+      expect(result.expiresAt.getTime()).toBeGreaterThanOrEqual(
+        before + PASSWORD_RESET_TOKEN_TTL_SECONDS * 1000,
+      );
+      expect(result.expiresAt.getTime()).toBeLessThanOrEqual(
+        after + PASSWORD_RESET_TOKEN_TTL_SECONDS * 1000,
+      );
+      expect(sessions).toHaveLength(0);
+    });
+
+    it('rejects invalid password-reset OTPs and ineligible users', async () => {
+      await pushVerifiedActiveUser();
+      otp.verifyAndConsume.mockResolvedValue(false);
+
+      await expect(
+        service.verifyPasswordResetOtp({
+          email: normalized.email,
+          otp: '000000',
+        }),
+      ).rejects.toMatchObject({
+        message: VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+
+      rows.length = 0;
+      await expect(
+        service.verifyPasswordResetOtp({
+          email: normalized.email,
+          otp: '004281',
+        }),
+      ).rejects.toMatchObject({
+        message: VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
+      });
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it('updates the password, revokes sessions, and rejects reused tokens', async () => {
+      const user = await pushVerifiedActiveUser();
+      sessionStore = [
+        { id: 'session-1', userId: user.id, revokedAt: null },
+        { id: 'session-2', userId: user.id, revokedAt: null },
+      ];
+
+      let passwordUpdated = false;
+      database.db.transaction = jest.fn(
+        async (
+          callback: (tx: Record<string, jest.Mock>) => Promise<unknown>,
+        ) => {
+          const tx = {
+            update: jest.fn((table: unknown) => ({
+              set: jest.fn((values: Record<string, unknown>) => ({
+                where: jest.fn(() => {
+                  if (table === users) {
+                    passwordUpdated = true;
+                    user.passwordHash = String(values.passwordHash);
+                    return {
+                      returning: jest.fn(() =>
+                        Promise.resolve([{ id: user.id }]),
+                      ),
+                    };
+                  }
+
+                  if (table === sessionsTable) {
+                    for (const session of sessionStore) {
+                      if (
+                        session.userId === user.id &&
+                        session.revokedAt === null
+                      ) {
+                        session.revokedAt = values.revokedAt as Date;
+                      }
+                    }
+                    return Promise.resolve(undefined);
+                  }
+
+                  return Promise.resolve(undefined);
+                }),
+              })),
+            })),
+          };
+          return callback(tx);
+        },
+      );
+
+      redis.eval.mockResolvedValueOnce(user.id);
+
+      await expect(
+        service.resetPassword({
+          resetToken: 'opaque-password-reset-token',
+          newPassword,
+        }),
+      ).resolves.toBeNull();
+
+      expect(passwordUpdated).toBe(true);
+      expect(sessionStore[0]?.revokedAt).toBeInstanceOf(Date);
+      expect(sessionStore[1]?.revokedAt).toBeInstanceOf(Date);
+      expect(await argon2.verify(user.passwordHash, newPassword)).toBe(true);
+      expect(await argon2.verify(user.passwordHash, password)).toBe(false);
+
+      redis.eval.mockResolvedValueOnce(false);
+      await expect(
+        service.resetPassword({
+          resetToken: 'opaque-password-reset-token',
+          newPassword,
+        }),
+      ).rejects.toMatchObject({
+        message: RESET_PASSWORD_INVALID_MESSAGE,
+        status: HttpStatus.UNAUTHORIZED,
+      });
+    });
+
+    it('rejects invalid reset tokens without creating a session', async () => {
+      redis.eval.mockResolvedValueOnce(false);
+
+      await expect(
+        service.resetPassword({
+          resetToken: 'unknown-token',
+          newPassword,
+        }),
+      ).rejects.toMatchObject({
+        message: RESET_PASSWORD_INVALID_MESSAGE,
+      });
+      expect(sessions).toHaveLength(0);
+      expect(database.db.transaction).not.toHaveBeenCalled();
     });
   });
 });

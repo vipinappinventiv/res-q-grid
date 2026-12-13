@@ -9,6 +9,7 @@ import {
 } from '../../../constants/messages.constants';
 import { OTP_TTL_SECONDS } from '../../../constants/otp.constants';
 import { EmailService } from './email.service';
+import { passwordResetOtpEmail } from './templates/password-reset-otp';
 import { registrationOtpEmail } from './templates/registration-otp';
 
 jest.mock('resend');
@@ -77,6 +78,25 @@ describe('EmailService', () => {
     expect(content.text).toContain(otp);
     expect(content.text).toContain(String(OTP_TTL_SECONDS));
     expect(content.html).toContain(otp);
+  });
+
+  it('sends a password-reset OTP email through Resend', async () => {
+    send.mockResolvedValue({ data: { id: 'email_456' }, error: null });
+
+    await expect(
+      service.sendPasswordResetOtp(recipient, otp),
+    ).resolves.toBeUndefined();
+
+    const content = passwordResetOtpEmail(otp);
+    expect(send).toHaveBeenCalledWith({
+      from: fromEmail,
+      to: recipient,
+      subject: content.subject,
+      html: content.html,
+      text: content.text,
+    });
+    expect(content.subject.toLowerCase()).toContain('password');
+    expect(content.text).toContain(otp);
   });
 
   it('throws a safe error when Resend returns a provider error', async () => {

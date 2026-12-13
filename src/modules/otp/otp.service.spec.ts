@@ -17,6 +17,7 @@ import { OtpService } from './otp.service';
 const otpHashSecret = 'test-only-otp-hash-secret-32chars!';
 const userId = 'user-42';
 const purpose = 'registration';
+const passwordResetPurpose = 'password_reset';
 const redisKey = otpRedisKey(userId, purpose);
 const cooldownKey = otpResendCooldownKey(userId, purpose);
 
@@ -135,6 +136,27 @@ describe('OtpService', () => {
     await expect(service.verifyAndConsume(userId, purpose, otp)).resolves.toBe(
       true,
     );
+  });
+
+  it('isolates registration and password-reset OTP purposes', async () => {
+    const registrationOtp = await service.issue(userId, purpose);
+    const resetOtp = await service.issue(userId, passwordResetPurpose);
+
+    expect(store.has(otpRedisKey(userId, purpose))).toBe(true);
+    expect(store.has(otpRedisKey(userId, passwordResetPurpose))).toBe(true);
+
+    await expect(
+      service.verifyAndConsume(userId, purpose, resetOtp),
+    ).resolves.toBe(false);
+    await expect(
+      service.verifyAndConsume(userId, passwordResetPurpose, registrationOtp),
+    ).resolves.toBe(false);
+    await expect(
+      service.verifyAndConsume(userId, purpose, registrationOtp),
+    ).resolves.toBe(true);
+    await expect(
+      service.verifyAndConsume(userId, passwordResetPurpose, resetOtp),
+    ).resolves.toBe(true);
   });
 
   it('rejects an incorrect OTP without deleting the stored hash', async () => {

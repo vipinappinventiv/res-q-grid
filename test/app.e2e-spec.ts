@@ -37,12 +37,17 @@ import {
   LOGOUT_SUCCESS_MESSAGE,
   CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
   CREATE_ORGANIZATION_SUCCESS_MESSAGE,
+  FORGOT_PASSWORD_SUCCESS_MESSAGE,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   PROFILE_SUCCESS_MESSAGE,
+  RESET_PASSWORD_INVALID_MESSAGE,
+  RESET_PASSWORD_SUCCESS_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
+  VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
+  VERIFY_PASSWORD_RESET_OTP_SUCCESS_MESSAGE,
 } from './../src/constants/messages.constants';
 import { DatabaseService } from './../src/database/database.service';
 import { AuthModule } from './../src/modules/auth/auth.module';
@@ -417,12 +422,12 @@ describe('POST /api/v1/auth/resend-otp (e2e)', () => {
     await app.close();
   });
 
-  it('returns the generic success envelope', () => {
+  it('returns the generic success envelope for registration', () => {
     resendMock.mockResolvedValueOnce({ email: 'ada@example.com' });
 
     return request(app.getHttpServer())
       .post(resendPath)
-      .send({ email: 'ada@example.com' })
+      .send({ email: 'ada@example.com', purpose: 'REGISTRATION' })
       .expect(200)
       .expect({
         success: true,
@@ -431,7 +436,27 @@ describe('POST /api/v1/auth/resend-otp (e2e)', () => {
       });
   });
 
-  it('returns 429 when the shared cooldown is active', () => {
+  it('returns the generic success envelope for password reset', () => {
+    resendMock.mockResolvedValueOnce({ email: 'ada@example.com' });
+
+    return request(app.getHttpServer())
+      .post(resendPath)
+      .send({ email: 'ada@example.com', purpose: 'PASSWORD_RESET' })
+      .expect(200)
+      .expect({
+        success: true,
+        message: RESEND_OTP_SUCCESS_MESSAGE,
+        data: { email: 'ada@example.com' },
+      })
+      .expect(() => {
+        expect(resendMock).toHaveBeenCalledWith({
+          email: 'ada@example.com',
+          purpose: 'PASSWORD_RESET',
+        });
+      });
+  });
+
+  it('returns 429 when the purpose-specific cooldown is active', () => {
     resendMock.mockRejectedValueOnce(
       new HttpException(
         OTP_RESEND_COOLDOWN_MESSAGE,
@@ -441,7 +466,7 @@ describe('POST /api/v1/auth/resend-otp (e2e)', () => {
 
     return request(app.getHttpServer())
       .post(resendPath)
-      .send({ email: 'ada@example.com' })
+      .send({ email: 'ada@example.com', purpose: 'REGISTRATION' })
       .expect(429)
       .expect((response) => {
         expect(response.body).toEqual({
@@ -452,6 +477,205 @@ describe('POST /api/v1/auth/resend-otp (e2e)', () => {
           path: resendPath,
           timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
         });
+      });
+  });
+});
+
+describe('POST /api/v1/auth/forgot-password (e2e)', () => {
+  let app: INestApplication<App>;
+  let forgotMock: jest.Mock;
+
+  const forgotPath = `/${API_PREFIX}/auth/forgot-password`;
+
+  beforeEach(async () => {
+    forgotMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ forgotPassword: forgotMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns the generic success envelope', () => {
+    forgotMock.mockResolvedValueOnce({ email: 'ada@example.com' });
+
+    return request(app.getHttpServer())
+      .post(forgotPath)
+      .send({ email: 'ada@example.com' })
+      .expect(200)
+      .expect({
+        success: true,
+        message: FORGOT_PASSWORD_SUCCESS_MESSAGE,
+        data: { email: 'ada@example.com' },
+      });
+  });
+});
+
+describe('POST /api/v1/auth/verify-password-reset-otp (e2e)', () => {
+  let app: INestApplication<App>;
+  let verifyResetMock: jest.Mock;
+
+  const verifyResetPath = `/${API_PREFIX}/auth/verify-password-reset-otp`;
+
+  beforeEach(async () => {
+    verifyResetMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ verifyPasswordResetOtp: verifyResetMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns a reset token without creating a session field', () => {
+    verifyResetMock.mockResolvedValueOnce({
+      resetToken: 'opaque-password-reset-token',
+      expiresAt: new Date('2026-12-12T12:10:00.000Z'),
+    });
+
+    return request(app.getHttpServer())
+      .post(verifyResetPath)
+      .send({ email: 'ada@example.com', otp: '004281' })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: VERIFY_PASSWORD_RESET_OTP_SUCCESS_MESSAGE,
+          data: {
+            resetToken: 'opaque-password-reset-token',
+            expiresAt: '2026-12-12T12:10:00.000Z',
+          },
+        });
+        expect(JSON.stringify(response.body)).not.toContain('sessionToken');
+        expect(JSON.stringify(response.body)).not.toContain('passwordHash');
+      });
+  });
+
+  it('returns 401 for an invalid password-reset OTP', () => {
+    verifyResetMock.mockRejectedValueOnce(
+      new UnauthorizedException(VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(verifyResetPath)
+      .send({ email: 'ada@example.com', otp: '000000' })
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(
+          VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
+        );
+      });
+  });
+});
+
+describe('POST /api/v1/auth/reset-password (e2e)', () => {
+  let app: INestApplication<App>;
+  let resetMock: jest.Mock;
+
+  const resetPath = `/${API_PREFIX}/auth/reset-password`;
+
+  beforeEach(async () => {
+    resetMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ resetPassword: resetMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns success without creating a login session', () => {
+    resetMock.mockResolvedValueOnce(null);
+
+    return request(app.getHttpServer())
+      .post(resetPath)
+      .send({
+        resetToken: 'opaque-password-reset-token',
+        newPassword: 'NewCorrectHorseBattery!',
+      })
+      .expect(200)
+      .expect({
+        success: true,
+        message: RESET_PASSWORD_SUCCESS_MESSAGE,
+        data: null,
+      })
+      .expect(() => {
+        expect(resetMock).toHaveBeenCalledWith({
+          resetToken: 'opaque-password-reset-token',
+          newPassword: 'NewCorrectHorseBattery!',
+        });
+        const [payload] = resetMock.mock.calls[0] as [
+          { resetToken: string; newPassword: string },
+        ];
+        expect(payload).not.toHaveProperty('userId');
+        expect(payload).not.toHaveProperty('email');
+      });
+  });
+
+  it('rejects unknown request identity fields', () => {
+    return request(app.getHttpServer())
+      .post(resetPath)
+      .send({
+        resetToken: 'opaque-password-reset-token',
+        newPassword: 'NewCorrectHorseBattery!',
+        userId: 'attacker',
+        email: 'attacker@example.com',
+      })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(resetMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('returns 401 for an invalid reset token', () => {
+    resetMock.mockRejectedValueOnce(
+      new UnauthorizedException(RESET_PASSWORD_INVALID_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(resetPath)
+      .send({
+        resetToken: 'expired-token',
+        newPassword: 'NewCorrectHorseBattery!',
+      })
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(RESET_PASSWORD_INVALID_MESSAGE);
       });
   });
 });

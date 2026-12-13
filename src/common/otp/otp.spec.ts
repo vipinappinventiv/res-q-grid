@@ -48,6 +48,9 @@ describe('otpRedisKey', () => {
     expect(otpRedisKey('user-42', 'registration')).toBe(
       'otp:registration:user-42',
     );
+    expect(otpRedisKey('user-42', 'password_reset')).toBe(
+      'otp:password_reset:user-42',
+    );
   });
 });
 
@@ -55,6 +58,9 @@ describe('otpResendCooldownKey', () => {
   it('builds a namespaced cooldown key from purpose and user id', () => {
     expect(otpResendCooldownKey('user-42', 'registration')).toBe(
       'otp:resend-cooldown:registration:user-42',
+    );
+    expect(otpResendCooldownKey('user-42', 'password_reset')).toBe(
+      'otp:resend-cooldown:password_reset:user-42',
     );
   });
 });

@@ -16,6 +16,17 @@ export const OTP_RESEND_COOLDOWN_KEY_PREFIX = 'otp:resend-cooldown';
 /** OTP purpose for registration email verification. */
 export const OTP_PURPOSE_REGISTRATION = 'registration';
 
+/** OTP purpose for forgot-password / password-reset email verification. */
+export const OTP_PURPOSE_PASSWORD_RESET = 'password_reset';
+
+/** API-facing OTP purpose values (mapped to Redis purpose strings). */
+export const OTP_PURPOSE_API_VALUES = [
+  'REGISTRATION',
+  'PASSWORD_RESET',
+] as const;
+
+export type OtpPurposeApi = (typeof OTP_PURPOSE_API_VALUES)[number];
+
 /** Minimum length for OTP_HASH_SECRET. */
 export const OTP_HASH_SECRET_MIN_LENGTH = 32;
 

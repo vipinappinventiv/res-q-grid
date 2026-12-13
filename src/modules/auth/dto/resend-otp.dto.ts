@@ -1,6 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, MaxLength } from 'class-validator';
+import { IsEmail, IsIn, MaxLength } from 'class-validator';
+import {
+  OTP_PURPOSE_API_VALUES,
+  type OtpPurposeApi,
+} from '../../../constants/otp.constants';
 
 export class ResendOtpDto {
   @ApiProperty({ example: 'ada@example.com' })
@@ -10,4 +14,11 @@ export class ResendOtpDto {
   @IsEmail()
   @MaxLength(254)
   email!: string;
+
+  @ApiProperty({
+    example: 'REGISTRATION',
+    enum: OTP_PURPOSE_API_VALUES,
+  })
+  @IsIn(OTP_PURPOSE_API_VALUES)
+  purpose!: OtpPurposeApi;
 }

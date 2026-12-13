@@ -19,6 +19,8 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  FORGOT_PASSWORD_SUCCESS_MESSAGE,
+  FORGOT_PASSWORD_SUMMARY,
   LOGIN_INVALID_MESSAGE,
   LOGIN_SUCCESS_MESSAGE,
   LOGIN_SUMMARY,
@@ -33,23 +35,34 @@ import {
   REGISTER_SUMMARY,
   RESEND_OTP_SUCCESS_MESSAGE,
   RESEND_OTP_SUMMARY,
+  RESET_PASSWORD_INVALID_MESSAGE,
+  RESET_PASSWORD_SUCCESS_MESSAGE,
+  RESET_PASSWORD_SUMMARY,
   SESSION_UNAUTHORIZED_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
   VERIFY_OTP_SUMMARY,
+  VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
+  VERIFY_PASSWORD_RESET_OTP_SUCCESS_MESSAGE,
+  VERIFY_PASSWORD_RESET_OTP_SUMMARY,
 } from '../../constants/messages.constants';
 import {
   AuthService,
+  type ForgotPasswordResult,
   type LoginResult,
   type ProfileResult,
   type RegisterResult,
   type ResendOtpResult,
   type VerifyOtpResult,
+  type VerifyPasswordResetOtpResult,
 } from './auth.service';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { VerifyPasswordResetOtpDto } from './dto/verify-password-reset-otp.dto';
 import { CurrentAuth, SessionAuthGuard } from './session-auth.guard';
 import type { AuthenticatedSessionContext } from './session-auth.types';
 
@@ -114,7 +127,7 @@ export class AuthController {
   @ApiOperation({ summary: RESEND_OTP_SUMMARY })
   @ApiOkResponse({
     description:
-      'Generic response for pending, verified, and unknown emails. OTP emailed only for pending registrations.',
+      'Generic response for eligible and ineligible emails. OTP emailed only when the purpose-specific eligibility rules match.',
     schema: {
       example: {
         success: true,
@@ -126,7 +139,7 @@ export class AuthController {
     },
   })
   @ApiTooManyRequestsResponse({
-    description: 'Shared OTP resend cooldown is still active.',
+    description: 'Purpose-specific OTP resend cooldown is still active.',
     schema: {
       example: {
         success: false,
@@ -148,6 +161,112 @@ export class AuthController {
   @ResponseMessage(RESEND_OTP_SUCCESS_MESSAGE)
   resendOtp(@Body() body: ResendOtpDto): Promise<ResendOtpResult> {
     return this.auth.resendOtp(body);
+  }
+
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: FORGOT_PASSWORD_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Generic response for eligible and ineligible emails. OTP emailed only for verified ACTIVE users.',
+    schema: {
+      example: {
+        success: true,
+        message: FORGOT_PASSWORD_SUCCESS_MESSAGE,
+        data: {
+          email: 'ada@example.com',
+        },
+      },
+    },
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Password-reset OTP resend cooldown is still active.',
+    schema: {
+      example: {
+        success: false,
+        message: OTP_RESEND_COOLDOWN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Password reset email could not be delivered.',
+    schema: {
+      example: {
+        success: false,
+        message: REGISTER_EMAIL_DELIVERY_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(FORGOT_PASSWORD_SUCCESS_MESSAGE)
+  forgotPassword(
+    @Body() body: ForgotPasswordDto,
+  ): Promise<ForgotPasswordResult> {
+    return this.auth.forgotPassword(body);
+  }
+
+  @Post('verify-password-reset-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: VERIFY_PASSWORD_RESET_OTP_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Password-reset OTP accepted; short-lived opaque reset token issued.',
+    schema: {
+      example: {
+        success: true,
+        message: VERIFY_PASSWORD_RESET_OTP_SUCCESS_MESSAGE,
+        data: {
+          resetToken: 'opaque-password-reset-token',
+          expiresAt: '2026-12-12T12:10:00.000Z',
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Invalid, expired, or ineligible password-reset OTP.',
+    schema: {
+      example: {
+        success: false,
+        message: VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(VERIFY_PASSWORD_RESET_OTP_SUCCESS_MESSAGE)
+  verifyPasswordResetOtp(
+    @Body() body: VerifyPasswordResetOtpDto,
+  ): Promise<VerifyPasswordResetOtpResult> {
+    return this.auth.verifyPasswordResetOtp(body);
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: RESET_PASSWORD_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Password updated and all sessions revoked. Client should navigate to login.',
+    schema: {
+      example: {
+        success: true,
+        message: RESET_PASSWORD_SUCCESS_MESSAGE,
+        data: null,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Invalid, expired, or already-used password-reset token.',
+    schema: {
+      example: {
+        success: false,
+        message: RESET_PASSWORD_INVALID_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(RESET_PASSWORD_SUCCESS_MESSAGE)
+  resetPassword(@Body() body: ResetPasswordDto): Promise<null> {
+    return this.auth.resetPassword(body);
   }
 
   @Post('verify-otp')

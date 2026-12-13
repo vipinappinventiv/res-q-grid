@@ -16,18 +16,15 @@ import {
 } from '../../common/identity/normalize';
 import { hashPassword, verifyPassword } from '../../common/password/password';
 import {
+  generatePasswordResetToken,
+  hashPasswordResetToken,
+  passwordResetTokenRedisKey,
+} from '../../common/password-reset/password-reset-token';
+import {
   generateSessionToken,
   hashSessionToken,
 } from '../../common/session/session-token';
 import type { AppConfig } from '../../config/env.validation';
-import { DatabaseService } from '../../database/database.service';
-import {
-  memberships,
-  organizationLocations,
-  organizations,
-  sessions,
-  users,
-} from '../../database/schema';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   LOGIN_INVALID_MESSAGE,
@@ -38,16 +35,38 @@ import {
   REGISTER_EMAIL_EXISTS_MESSAGE,
   REGISTER_IDENTITY_CONFLICT_MESSAGE,
   REGISTER_PHONE_EXISTS_MESSAGE,
+  RESET_PASSWORD_INVALID_MESSAGE,
   USER_NOT_FOUND_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
+  VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
 } from '../../constants/messages.constants';
-import { OTP_PURPOSE_REGISTRATION } from '../../constants/otp.constants';
+import {
+  OTP_PURPOSE_PASSWORD_RESET,
+  OTP_PURPOSE_REGISTRATION,
+  type OtpPurposeApi,
+} from '../../constants/otp.constants';
+import {
+  PASSWORD_RESET_TOKEN_CONSUME_SCRIPT,
+  PASSWORD_RESET_TOKEN_TTL_SECONDS,
+} from '../../constants/password-reset.constants';
+import { DatabaseService } from '../../database/database.service';
+import {
+  memberships,
+  organizationLocations,
+  organizations,
+  sessions,
+  users,
+} from '../../database/schema';
+import { RedisService } from '../../redis/redis.service';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
+import type { ForgotPasswordDto } from './dto/forgot-password.dto';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { ResendOtpDto } from './dto/resend-otp.dto';
+import type { ResetPasswordDto } from './dto/reset-password.dto';
 import type { VerifyOtpDto } from './dto/verify-otp.dto';
+import type { VerifyPasswordResetOtpDto } from './dto/verify-password-reset-otp.dto';
 import type { AuthenticatedSessionContext } from './session-auth.types';
 
 type UserRow = typeof users.$inferSelect;
@@ -59,6 +78,13 @@ export interface RegisterResult {
 
 export interface ResendOtpResult {
   email: string;
+}
+
+export type ForgotPasswordResult = ResendOtpResult;
+
+export interface VerifyPasswordResetOtpResult {
+  resetToken: string;
+  expiresAt: Date;
 }
 
 export interface VerifyOtpUser {
@@ -170,6 +196,7 @@ export class AuthService {
     private readonly database: DatabaseService,
     private readonly otp: OtpService,
     private readonly email: EmailService,
+    private readonly redis: RedisService,
     config: ConfigService<AppConfig, true>,
   ) {
     this.sessionTtlSeconds = config.get('SESSION_TTL_SECONDS', { infer: true });
@@ -188,7 +215,7 @@ export class AuthService {
       passwordHash,
     });
 
-    await this.issueAndDeliverOtp(user.id, email);
+    await this.issueAndDeliverOtp(user.id, email, OTP_PURPOSE_REGISTRATION);
 
     return {
       registrationStatus: 'pending_otp',
@@ -198,16 +225,115 @@ export class AuthService {
 
   async resendOtp(dto: ResendOtpDto): Promise<ResendOtpResult> {
     const email = normalizeEmail(dto.email);
+    const purpose = resolveOtpPurpose(dto.purpose);
     const user = await this.findByEmail(email);
 
-    // Unknown or already verified — same generic response (no account leak).
-    if (user === undefined || user.otpVerifiedAt !== null) {
+    if (purpose === OTP_PURPOSE_REGISTRATION) {
+      // Unknown or already verified — same generic response (no account leak).
+      if (user === undefined || user.otpVerifiedAt !== null) {
+        return { email };
+      }
+
+      await this.issueAndDeliverOtp(user.id, email, purpose);
       return { email };
     }
 
-    await this.issueAndDeliverOtp(user.id, email);
+    if (!isPasswordResetEligible(user)) {
+      throw new UnauthorizedException(USER_NOT_FOUND_MESSAGE);
+    }
+
+    await this.issueAndDeliverOtp(user.id, email, purpose);
+    return { email };
+  }
+
+  async forgotPassword(dto: ForgotPasswordDto): Promise<ForgotPasswordResult> {
+    const email = normalizeEmail(dto.email);
+    const user = await this.findByEmail(email);
+
+    if (!isPasswordResetEligible(user)) {
+      throw new UnauthorizedException(USER_NOT_FOUND_MESSAGE);
+    }
+
+    await this.issueAndDeliverOtp(user.id, email, OTP_PURPOSE_PASSWORD_RESET);
 
     return { email };
+  }
+
+  async verifyPasswordResetOtp(
+    dto: VerifyPasswordResetOtpDto,
+  ): Promise<VerifyPasswordResetOtpResult> {
+    const email = normalizeEmail(dto.email);
+    const otp = dto.otp.trim();
+    const user = await this.findByEmail(email);
+
+    if (!isPasswordResetEligible(user)) {
+      throw new UnauthorizedException(USER_NOT_FOUND_MESSAGE);
+    }
+
+    const accepted = await this.otp.verifyAndConsume(
+      user.id,
+      OTP_PURPOSE_PASSWORD_RESET,
+      otp,
+    );
+
+    if (!accepted) {
+      throw new UnauthorizedException(
+        VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
+      );
+    }
+
+    const resetToken = generatePasswordResetToken();
+    const tokenHash = hashPasswordResetToken(resetToken);
+    const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() + PASSWORD_RESET_TOKEN_TTL_SECONDS * 1000,
+    );
+
+    await this.redis.set(
+      passwordResetTokenRedisKey(tokenHash),
+      user.id,
+      PASSWORD_RESET_TOKEN_TTL_SECONDS,
+    );
+
+    return { resetToken, expiresAt };
+  }
+
+  async resetPassword(dto: ResetPasswordDto): Promise<null> {
+    const tokenHash = hashPasswordResetToken(dto.resetToken.trim());
+    const consumed = await this.redis.eval(
+      PASSWORD_RESET_TOKEN_CONSUME_SCRIPT,
+      [passwordResetTokenRedisKey(tokenHash)],
+    );
+
+    if (typeof consumed !== 'string' || consumed.trim() === '') {
+      throw new UnauthorizedException(RESET_PASSWORD_INVALID_MESSAGE);
+    }
+
+    const userId = consumed;
+    const passwordHash = await hashPassword(dto.newPassword);
+    const revokedAt = new Date();
+
+    await this.database.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(users)
+        .set({
+          passwordHash,
+          updatedAt: revokedAt,
+        })
+        .where(eq(users.id, userId))
+        .returning({ id: users.id });
+
+      if (updated === undefined) {
+        throw new UnauthorizedException(RESET_PASSWORD_INVALID_MESSAGE);
+      }
+
+      await tx
+        .update(sessions)
+        .set({ revokedAt })
+        .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+    });
+
+    return null;
   }
 
   async verifyOtp(dto: VerifyOtpDto): Promise<VerifyOtpResult> {
@@ -604,11 +730,9 @@ export class AuthService {
   private async issueAndDeliverOtp(
     userId: string,
     email: string,
+    purpose: string,
   ): Promise<void> {
-    const acquired = await this.otp.acquireResendCooldown(
-      userId,
-      OTP_PURPOSE_REGISTRATION,
-    );
+    const acquired = await this.otp.acquireResendCooldown(userId, purpose);
 
     if (!acquired) {
       throw new HttpException(
@@ -617,13 +741,17 @@ export class AuthService {
       );
     }
 
-    const otp = await this.otp.issue(userId, OTP_PURPOSE_REGISTRATION);
+    const otp = await this.otp.issue(userId, purpose);
 
     try {
-      await this.email.sendRegistrationOtp(email, otp);
+      if (purpose === OTP_PURPOSE_PASSWORD_RESET) {
+        await this.email.sendPasswordResetOtp(email, otp);
+      } else {
+        await this.email.sendRegistrationOtp(email, otp);
+      }
     } catch (error: unknown) {
-      await this.otp.clear(userId, OTP_PURPOSE_REGISTRATION);
-      await this.otp.clearResendCooldown(userId, OTP_PURPOSE_REGISTRATION);
+      await this.otp.clear(userId, purpose);
+      await this.otp.clearResendCooldown(userId, purpose);
 
       if (
         error instanceof Error &&
@@ -635,6 +763,20 @@ export class AuthService {
       throw error;
     }
   }
+}
+
+function resolveOtpPurpose(purpose: OtpPurposeApi): string {
+  return purpose === 'PASSWORD_RESET'
+    ? OTP_PURPOSE_PASSWORD_RESET
+    : OTP_PURPOSE_REGISTRATION;
+}
+
+function isPasswordResetEligible(user: UserRow | undefined): user is UserRow {
+  return (
+    user !== undefined &&
+    user.otpVerifiedAt !== null &&
+    user.status === 'ACTIVE'
+  );
 }
 
 type LoginIdentifier =
