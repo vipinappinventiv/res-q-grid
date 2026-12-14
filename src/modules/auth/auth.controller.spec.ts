@@ -54,6 +54,23 @@ describe('AuthController', () => {
     expect(REGISTER_SUCCESS_MESSAGE.length).toBeGreaterThan(0);
   });
 
+  it('delegates check-availability to AuthService', async () => {
+    const auth = {
+      checkAvailability: jest.fn().mockResolvedValue({
+        identifier: 'email',
+        available: true,
+      }),
+    };
+    const controller = new AuthController(auth as unknown as AuthService);
+
+    await expect(
+      controller.checkAvailability({ email: 'ada@example.com' }),
+    ).resolves.toEqual({ identifier: 'email', available: true });
+    expect(auth.checkAvailability).toHaveBeenCalledWith({
+      email: 'ada@example.com',
+    });
+  });
+
   it('propagates conflict errors for the response envelope', async () => {
     const auth = {
       register: jest.fn().mockRejectedValue(new ConflictException('conflict')),

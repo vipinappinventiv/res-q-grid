@@ -24,6 +24,7 @@ import { REQUEST_ID_HEADER } from './../src/constants/http.constants';
 import { hashSessionToken } from './../src/common/session/session-token';
 import {
   API_RUNNING_MESSAGE,
+  CHECK_AVAILABILITY_SUCCESS_MESSAGE,
   HEALTH_CHECK_MESSAGE,
   OTP_RESEND_COOLDOWN_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
@@ -49,6 +50,7 @@ import {
   VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
   VERIFY_PASSWORD_RESET_OTP_SUCCESS_MESSAGE,
 } from './../src/constants/messages.constants';
+import { AVAILABILITY_CHECK_ALREADY_REGISTERED } from './../src/constants/availability-check.constants';
 import { DatabaseService } from './../src/database/database.service';
 import { AuthModule } from './../src/modules/auth/auth.module';
 import { AuthService } from './../src/modules/auth/auth.service';
@@ -391,6 +393,100 @@ describe('Error response format (e2e)', () => {
           path: registerPath,
           timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
         });
+      });
+  });
+});
+
+describe('GET /api/v1/auth/check-availability (e2e)', () => {
+  let app: INestApplication<App>;
+  let checkAvailabilityMock: jest.Mock;
+
+  const path = `/${API_PREFIX}/auth/check-availability`;
+
+  beforeEach(async () => {
+    checkAvailabilityMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(AuthService)
+      .useValue({ checkAvailability: checkAvailabilityMock })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('returns available for an unused email', () => {
+    checkAvailabilityMock.mockResolvedValueOnce({
+      identifier: 'email',
+      available: true,
+    });
+
+    return request(app.getHttpServer())
+      .get(path)
+      .query({ email: '  Ada@Example.COM ' })
+      .expect(200)
+      .expect({
+        success: true,
+        message: CHECK_AVAILABILITY_SUCCESS_MESSAGE,
+        data: { identifier: 'email', available: true },
+      })
+      .expect(() => {
+        expect(checkAvailabilityMock).toHaveBeenCalledWith(
+          expect.objectContaining({ email: 'ada@example.com' }),
+        );
+      });
+  });
+
+  it('returns unavailable for a registered phone', () => {
+    checkAvailabilityMock.mockResolvedValueOnce({
+      identifier: 'phone',
+      available: false,
+      reason: AVAILABILITY_CHECK_ALREADY_REGISTERED,
+    });
+
+    return request(app.getHttpServer())
+      .get(path)
+      .query({ phone: '+14155552671' })
+      .expect(200)
+      .expect({
+        success: true,
+        message: CHECK_AVAILABILITY_SUCCESS_MESSAGE,
+        data: {
+          identifier: 'phone',
+          available: false,
+          reason: AVAILABILITY_CHECK_ALREADY_REGISTERED,
+        },
+      });
+  });
+
+  it('rejects when both identifiers are provided', () => {
+    return request(app.getHttpServer())
+      .get(path)
+      .query({ email: 'ada@example.com', phone: '+14155552671' })
+      .expect(400)
+      .expect((response: { body: { success: boolean; message: string } }) => {
+        expect(response.body.success).toBe(false);
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(checkAvailabilityMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects when neither identifier is provided', () => {
+    return request(app.getHttpServer())
+      .get(path)
+      .expect(400)
+      .expect((response: { body: { success: boolean; message: string } }) => {
+        expect(response.body.success).toBe(false);
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
       });
   });
 });

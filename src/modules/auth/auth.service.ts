@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   HttpStatus,
@@ -25,6 +26,7 @@ import {
   hashSessionToken,
 } from '../../common/session/session-token';
 import type { AppConfig } from '../../config/env.validation';
+import { AVAILABILITY_CHECK_ALREADY_REGISTERED } from '../../constants/availability-check.constants';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   LOGIN_INVALID_MESSAGE,
@@ -60,6 +62,7 @@ import {
 import { RedisService } from '../../redis/redis.service';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
+import type { CheckAvailabilityDto } from './dto/check-availability.dto';
 import type { ForgotPasswordDto } from './dto/forgot-password.dto';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
@@ -75,6 +78,19 @@ export interface RegisterResult {
   registrationStatus: 'pending_otp';
   email: string;
 }
+
+export type AvailabilityIdentifier = 'email' | 'phone';
+
+export type CheckAvailabilityResult =
+  | {
+      identifier: AvailabilityIdentifier;
+      available: true;
+    }
+  | {
+      identifier: AvailabilityIdentifier;
+      available: false;
+      reason: typeof AVAILABILITY_CHECK_ALREADY_REGISTERED;
+    };
 
 export interface ResendOtpResult {
   email: string;
@@ -221,6 +237,47 @@ export class AuthService {
       registrationStatus: 'pending_otp',
       email,
     };
+  }
+
+  /**
+   * Reports whether an email or phone is free for registration.
+   * Any existing row (pending OTP or verified) is unavailable — registration
+   * resumes pending accounts rather than creating a second one.
+   */
+  async checkAvailability(
+    dto: CheckAvailabilityDto,
+  ): Promise<CheckAvailabilityResult> {
+    if (dto.email !== undefined) {
+      const email = normalizeEmail(dto.email);
+      const existing = await this.findByEmail(email);
+
+      if (existing === undefined) {
+        return { identifier: 'email', available: true };
+      }
+
+      return {
+        identifier: 'email',
+        available: false,
+        reason: AVAILABILITY_CHECK_ALREADY_REGISTERED,
+      };
+    }
+
+    if (dto.phone !== undefined) {
+      const phone = normalizePhone(dto.phone);
+      const existing = await this.findByPhone(phone);
+
+      if (existing === undefined) {
+        return { identifier: 'phone', available: true };
+      }
+
+      return {
+        identifier: 'phone',
+        available: false,
+        reason: AVAILABILITY_CHECK_ALREADY_REGISTERED,
+      };
+    }
+
+    throw new BadRequestException('Provide exactly one of email or phone');
   }
 
   async resendOtp(dto: ResendOtpDto): Promise<ResendOtpResult> {

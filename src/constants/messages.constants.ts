@@ -62,6 +62,12 @@ export const REGISTER_IDENTITY_CONFLICT_MESSAGE =
 export const REGISTER_EMAIL_DELIVERY_MESSAGE =
   'Unable to send the verification email. Please try again.';
 
+export const CHECK_AVAILABILITY_SUMMARY =
+  'Check whether an email or phone is available for registration';
+
+export const CHECK_AVAILABILITY_SUCCESS_MESSAGE =
+  'Availability check completed successfully.';
+
 export const RESEND_OTP_SUMMARY =
   'Resend an OTP for registration or password reset';
 

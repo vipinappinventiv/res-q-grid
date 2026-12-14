@@ -13,6 +13,7 @@ import {
 } from './../src/constants/api.constants';
 import {
   API_RUNNING_SUMMARY,
+  CHECK_AVAILABILITY_SUMMARY,
   HEALTH_CHECK_SUMMARY,
   LOGIN_SUMMARY,
   LOGOUT_SUMMARY,
@@ -48,6 +49,13 @@ describe('OpenAPI (e2e)', () => {
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/register`, 'post'),
       ).toBe(REGISTER_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/auth/check-availability`,
+          'get',
+        ),
+      ).toBe(CHECK_AVAILABILITY_SUMMARY);
       expect(
         operationSummary(spec.text, `/${API_PREFIX}/auth/resend-otp`, 'post'),
       ).toBe(RESEND_OTP_SUMMARY);

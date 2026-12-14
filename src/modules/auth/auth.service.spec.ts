@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
 import { hashSessionToken } from '../../common/session/session-token';
 import type { AppConfig } from '../../config/env.validation';
+import { AVAILABILITY_CHECK_ALREADY_REGISTERED } from '../../constants/availability-check.constants';
 import {
   EMAIL_SEND_FAILED_MESSAGE,
   LOGIN_INVALID_MESSAGE,
@@ -312,7 +313,13 @@ describe('AuthService', () => {
 
     redis = {
       set: jest.fn().mockResolvedValue('OK'),
-      eval: jest.fn().mockResolvedValue('user-verified'),
+      eval: jest.fn((script: string) => {
+        if (script.includes("redis.call('INCR'")) {
+          return Promise.resolve(1);
+        }
+
+        return Promise.resolve('user-verified');
+      }),
     };
 
     const config = {
@@ -646,6 +653,91 @@ describe('AuthService', () => {
       });
       expect(otp.issue).not.toHaveBeenCalled();
       expect(email.sendRegistrationOtp).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('checkAvailability', () => {
+    it('reports an available email', async () => {
+      await expect(
+        service.checkAvailability({ email: '  Ada@Example.COM ' }),
+      ).resolves.toEqual({ identifier: 'email', available: true });
+    });
+
+    it('reports an existing verified email as unavailable', async () => {
+      rows.push({
+        id: 'user-verified',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+
+      await expect(
+        service.checkAvailability({ email: normalized.email }),
+      ).resolves.toEqual({
+        identifier: 'email',
+        available: false,
+        reason: AVAILABILITY_CHECK_ALREADY_REGISTERED,
+      });
+    });
+
+    it('treats a pending registration email as unavailable', async () => {
+      rows.push({
+        id: 'user-pending',
+        fullName: normalized.fullName,
+        email: normalized.email,
+        phone: normalized.phone,
+        passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: null,
+      });
+
+      await expect(
+        service.checkAvailability({ email: normalized.email }),
+      ).resolves.toEqual({
+        identifier: 'email',
+        available: false,
+        reason: AVAILABILITY_CHECK_ALREADY_REGISTERED,
+      });
+    });
+
+    it('reports an available phone', async () => {
+      await expect(
+        service.checkAvailability({ phone: '+14155552671' }),
+      ).resolves.toEqual({ identifier: 'phone', available: true });
+    });
+
+    it('reports an existing phone as unavailable', async () => {
+      rows.push({
+        id: 'user-phone',
+        fullName: normalized.fullName,
+        email: 'other@example.com',
+        phone: normalized.phone,
+        passwordHash: 'hash',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: null,
+      });
+
+      await expect(
+        service.checkAvailability({ phone: '00 1 (415) 555-2671' }),
+      ).resolves.toEqual({
+        identifier: 'phone',
+        available: false,
+        reason: AVAILABILITY_CHECK_ALREADY_REGISTERED,
+      });
+    });
+
+    it('propagates database failures without leaking identifier details', async () => {
+      userSelectShouldFail = true;
+
+      await expect(
+        service.checkAvailability({ email: normalized.email }),
+      ).rejects.toThrow('database failed');
     });
   });
 

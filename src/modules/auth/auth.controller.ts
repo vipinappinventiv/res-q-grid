@@ -5,9 +5,11 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
@@ -19,6 +21,8 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  CHECK_AVAILABILITY_SUCCESS_MESSAGE,
+  CHECK_AVAILABILITY_SUMMARY,
   FORGOT_PASSWORD_SUCCESS_MESSAGE,
   FORGOT_PASSWORD_SUMMARY,
   LOGIN_INVALID_MESSAGE,
@@ -39,6 +43,7 @@ import {
   RESET_PASSWORD_SUCCESS_MESSAGE,
   RESET_PASSWORD_SUMMARY,
   SESSION_UNAUTHORIZED_MESSAGE,
+  VALIDATION_FAILED_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
   VERIFY_OTP_SUMMARY,
@@ -48,6 +53,7 @@ import {
 } from '../../constants/messages.constants';
 import {
   AuthService,
+  type CheckAvailabilityResult,
   type ForgotPasswordResult,
   type LoginResult,
   type ProfileResult,
@@ -56,6 +62,7 @@ import {
   type VerifyOtpResult,
   type VerifyPasswordResetOtpResult,
 } from './auth.service';
+import { CheckAvailabilityDto } from './dto/check-availability.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -120,6 +127,40 @@ export class AuthController {
   @ResponseMessage(REGISTER_SUCCESS_MESSAGE)
   register(@Body() body: RegisterDto): Promise<RegisterResult> {
     return this.auth.register(body);
+  }
+
+  @Get('check-availability')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: CHECK_AVAILABILITY_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Reports whether the provided email or phone is available for registration. Pending OTP accounts are unavailable.',
+    schema: {
+      example: {
+        success: true,
+        message: CHECK_AVAILABILITY_SUCCESS_MESSAGE,
+        data: {
+          identifier: 'email',
+          available: true,
+        },
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Missing/invalid identifier or both email and phone provided.',
+    schema: {
+      example: {
+        success: false,
+        message: VALIDATION_FAILED_MESSAGE,
+        errors: ['Provide exactly one of email or phone'],
+      },
+    },
+  })
+  @ResponseMessage(CHECK_AVAILABILITY_SUCCESS_MESSAGE)
+  checkAvailability(
+    @Query() query: CheckAvailabilityDto,
+  ): Promise<CheckAvailabilityResult> {
+    return this.auth.checkAvailability(query);
   }
 
   @Post('resend-otp')
