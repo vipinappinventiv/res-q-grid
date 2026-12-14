@@ -15,6 +15,13 @@
       "when": 1796900000000,
       "tag": "0001_users_otp_verified_and_profile_pic",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0002_users_single_super_admin",
+      "breakpoints": true
     }
   ]
 }

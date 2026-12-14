@@ -1,4 +1,12 @@
-import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { platformRoleEnum, userStatusEnum } from './enums';
 
 /**
@@ -28,5 +36,10 @@ export const users = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [index('users_platform_role_idx').on(table.platformRole)],
+  (table) => [
+    index('users_platform_role_idx').on(table.platformRole),
+    uniqueIndex('users_single_super_admin_idx')
+      .on(table.platformRole)
+      .where(sql`${table.platformRole} = 'SUPER_ADMIN'`),
+  ],
 );

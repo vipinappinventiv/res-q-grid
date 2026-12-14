@@ -21,7 +21,8 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "admin:bootstrap": "cross-env TS_NODE_COMPILER_OPTIONS={\"module\":\"CommonJS\"} ts-node -r tsconfig-paths/register src/cli/admin-bootstrap.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

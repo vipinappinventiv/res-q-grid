@@ -350,6 +350,7 @@ describe('AuthService', () => {
           otpVerifiedAt: null,
         }),
       );
+      expect(insertValues).not.toHaveProperty('platformRole');
       expect(insertValues?.passwordHash).toEqual(expect.any(String));
       expect(insertValues?.passwordHash).not.toBe(dto.password);
       await expect(
