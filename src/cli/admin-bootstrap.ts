@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { emitKeypressEvents, type Key } from 'node:readline';
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import {
@@ -73,8 +74,9 @@ async function main(): Promise<void> {
     return;
   }
 
+  // Do not buffer logs: the CLI has no HTTP listen step, so buffered Nest
+  // logs would never flush and operators would only see the DB shutdown line.
   const app = await NestFactory.createApplicationContext(AdminBootstrapModule, {
-    bufferLogs: true,
     logger: ['error', 'warn', 'log'],
   });
 
@@ -210,6 +212,11 @@ async function collectBootstrapInput(): Promise<AdminBootstrapInput> {
     rl.close();
   }
 
+  // readline.close() pauses stdin; resume before raw-mode password capture.
+  if (input.isPaused()) {
+    input.resume();
+  }
+
   const password = await readHiddenInput('Password: ');
   validatePassword(password);
   const confirmation = await readHiddenInput('Confirm password: ');
@@ -240,55 +247,59 @@ function isValidEmail(email: string): boolean {
 }
 
 async function readHiddenInput(prompt: string): Promise<string> {
+  if (!input.isTTY || typeof input.setRawMode !== 'function') {
+    const rl = createInterface({ input, output, terminal: false });
+    try {
+      return await rl.question(prompt);
+    } finally {
+      rl.close();
+    }
+  }
+
   return new Promise((resolve, reject) => {
     output.write(prompt);
 
-    const wasRaw = input.isRaw;
-    if (typeof input.setRawMode === 'function') {
-      input.setRawMode(true);
+    emitKeypressEvents(input);
+    if (input.isPaused()) {
+      input.resume();
     }
+
+    const wasRaw = input.isRaw;
+    input.setRawMode(true);
 
     let value = '';
 
     const cleanup = (): void => {
-      input.off('data', onData);
-      if (typeof input.setRawMode === 'function') {
-        input.setRawMode(wasRaw);
+      input.off('keypress', onKeypress);
+      input.setRawMode(wasRaw);
+    };
+
+    const onKeypress = (character: string | undefined, key: Key): void => {
+      if (key.ctrl === true && key.name === 'c') {
+        cleanup();
+        output.write('\n');
+        reject(new Error('Interrupted'));
+        return;
+      }
+
+      if (key.name === 'return' || key.name === 'enter') {
+        cleanup();
+        output.write('\n');
+        resolve(value);
+        return;
+      }
+
+      if (key.name === 'backspace') {
+        value = value.slice(0, -1);
+        return;
+      }
+
+      if (character !== undefined && character >= ' ') {
+        value += character;
       }
     };
 
-    const onData = (chunk: Buffer | string): void => {
-      const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-
-      for (const char of text) {
-        if (char === '\n' || char === '\r' || char === '\u0004') {
-          cleanup();
-          output.write('\n');
-          resolve(value);
-          return;
-        }
-
-        if (char === '\u0003') {
-          cleanup();
-          output.write('\n');
-          reject(new Error('Interrupted'));
-          return;
-        }
-
-        if (char === '\u007f' || char === '\b') {
-          value = value.slice(0, -1);
-          continue;
-        }
-
-        if (char < ' ' && char !== '\t') {
-          continue;
-        }
-
-        value += char;
-      }
-    };
-
-    input.on('data', onData);
+    input.on('keypress', onKeypress);
   });
 }
 
