@@ -1,7 +1,7 @@
 Database - Postgress + PostGIS Database Layer (Drizzle)
-Redis (with Lua Script)
+Redis (with Lua Script) - For Rate Limiting + OTP 
 Email Delivery - Resend
-Docker Enginer (DB+Redis container)
+Docker Enginer (DB + Redis container)
 Hash - HMAC SHA256 + argon
 Swagger
 

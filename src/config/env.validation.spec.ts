@@ -1,3 +1,4 @@
+import { RATE_LIMIT_HASH_SECRET_MIN_LENGTH } from '../common/rate-limit/rate-limit.constants';
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
 import { SESSION_TTL_SECONDS_DEFAULT } from '../constants/session.constants';
 import { validateEnv } from './env.validation';
@@ -5,6 +6,7 @@ import { validateEnv } from './env.validation';
 const databaseUrl = 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
 const redisUrl = 'redis://localhost:6379';
 const otpHashSecret = 'test-only-otp-hash-secret-32chars!';
+const rateLimitHashSecret = 'test-only-rate-limit-hash-secret!!';
 const resendApiKey = 're_test_ci_only_not_a_real_key';
 const resendFromEmail = 'ResQGrid <onboarding@resend.dev>';
 
@@ -15,6 +17,7 @@ function config(overrides: Record<string, unknown> = {}) {
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     OTP_HASH_SECRET: otpHashSecret,
+    RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
     RESEND_API_KEY: resendApiKey,
     RESEND_FROM_EMAIL: resendFromEmail,
     ...overrides,
@@ -29,6 +32,7 @@ describe('validateEnv', () => {
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
+      RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
       SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
@@ -42,6 +46,7 @@ describe('validateEnv', () => {
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
+      RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
       SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
@@ -57,6 +62,7 @@ describe('validateEnv', () => {
       DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
+      RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
       SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
@@ -102,6 +108,7 @@ describe('validateEnv', () => {
         'DATABASE_URL must be a postgresql URL',
         'REDIS_URL must be a redis or rediss URL',
         `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
+        `RATE_LIMIT_HASH_SECRET must be at least ${RATE_LIMIT_HASH_SECRET_MIN_LENGTH} characters`,
         'RESEND_API_KEY must be a non-empty Resend API key',
         'RESEND_FROM_EMAIL must be an email or "Name <email@example.com>"',
       ].join('\n'),
@@ -148,6 +155,17 @@ describe('validateEnv', () => {
     (secret) => {
       expect(() => validateEnv(config({ OTP_HASH_SECRET: secret }))).toThrow(
         `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
+      );
+    },
+  );
+
+  it.each(['', 'short', 'x'.repeat(RATE_LIMIT_HASH_SECRET_MIN_LENGTH - 1)])(
+    'rejects RATE_LIMIT_HASH_SECRET value %j',
+    (secret) => {
+      expect(() =>
+        validateEnv(config({ RATE_LIMIT_HASH_SECRET: secret })),
+      ).toThrow(
+        `RATE_LIMIT_HASH_SECRET must be at least ${RATE_LIMIT_HASH_SECRET_MIN_LENGTH} characters`,
       );
     },
   );

@@ -187,6 +187,10 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
           return 'test-only-otp-hash-secret-32chars!';
         }
 
+        if (key === 'RATE_LIMIT_HASH_SECRET') {
+          return 'test-only-rate-limit-hash-secret!!';
+        }
+
         if (key === 'RESEND_API_KEY') {
           return 're_test_ci_only_not_a_real_key';
         }

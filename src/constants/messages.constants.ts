@@ -77,6 +77,14 @@ export const RESEND_OTP_SUCCESS_MESSAGE =
 export const OTP_RESEND_COOLDOWN_MESSAGE =
   'Please wait before requesting another verification code.';
 
+export const RATE_LIMIT_EXCEEDED_MESSAGE =
+  'Too many requests. Please try again later.';
+
+export const RATE_LIMIT_UNAVAILABLE_MESSAGE =
+  'Service temporarily unavailable. Please try again later.';
+
+export const RATE_LIMIT_CHECK_FAILED_LOG = 'Rate limit check failed';
+
 export const VERIFY_OTP_SUMMARY =
   'Verify the registration OTP and create an authenticated session';
 

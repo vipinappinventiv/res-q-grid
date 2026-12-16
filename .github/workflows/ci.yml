@@ -28,6 +28,7 @@ jobs:
       DATABASE_URL: postgresql://resqgrid:resqgrid@localhost:5432/resqgrid
       REDIS_URL: redis://localhost:6379
       OTP_HASH_SECRET: ci-only-otp-hash-secret-not-real!!
+      RATE_LIMIT_HASH_SECRET: ci-only-rate-limit-hash-secret!!
       RESEND_API_KEY: re_test_ci_only_not_a_real_key
       RESEND_FROM_EMAIL: ResQGrid <onboarding@resend.dev>
 

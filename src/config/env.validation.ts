@@ -1,3 +1,4 @@
+import { RATE_LIMIT_HASH_SECRET_MIN_LENGTH } from '../common/rate-limit/rate-limit.constants';
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
 import {
   SESSION_TTL_SECONDS_DEFAULT,
@@ -14,6 +15,7 @@ export interface AppConfig {
   DATABASE_URL: string;
   REDIS_URL: string;
   OTP_HASH_SECRET: string;
+  RATE_LIMIT_HASH_SECRET: string;
   RESEND_API_KEY: string;
   RESEND_FROM_EMAIL: string;
   SESSION_TTL_SECONDS: number;
@@ -29,6 +31,10 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
   const databaseUrl = parseDatabaseUrl(config.DATABASE_URL, errors);
   const redisUrl = parseRedisUrl(config.REDIS_URL, errors);
   const otpHashSecret = parseOtpHashSecret(config.OTP_HASH_SECRET, errors);
+  const rateLimitHashSecret = parseRateLimitHashSecret(
+    config.RATE_LIMIT_HASH_SECRET,
+    errors,
+  );
   const resendApiKey = parseResendApiKey(config.RESEND_API_KEY, errors);
   const resendFromEmail = parseResendFromEmail(
     config.RESEND_FROM_EMAIL,
@@ -46,6 +52,7 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     databaseUrl === undefined ||
     redisUrl === undefined ||
     otpHashSecret === undefined ||
+    rateLimitHashSecret === undefined ||
     resendApiKey === undefined ||
     resendFromEmail === undefined ||
     sessionTtlSeconds === undefined
@@ -59,6 +66,7 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     OTP_HASH_SECRET: otpHashSecret,
+    RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
     RESEND_API_KEY: resendApiKey,
     RESEND_FROM_EMAIL: resendFromEmail,
     SESSION_TTL_SECONDS: sessionTtlSeconds,
@@ -140,6 +148,24 @@ function parseOtpHashSecret(
 
   errors.push(
     `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
+  );
+  return undefined;
+}
+
+function parseRateLimitHashSecret(
+  value: unknown,
+  errors: string[],
+): string | undefined {
+  if (typeof value === 'string') {
+    const secret = value.trim();
+
+    if (secret.length >= RATE_LIMIT_HASH_SECRET_MIN_LENGTH) {
+      return secret;
+    }
+  }
+
+  errors.push(
+    `RATE_LIMIT_HASH_SECRET must be at least ${RATE_LIMIT_HASH_SECRET_MIN_LENGTH} characters`,
   );
   return undefined;
 }
