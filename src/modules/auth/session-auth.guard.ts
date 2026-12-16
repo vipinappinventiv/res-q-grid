@@ -78,6 +78,7 @@ export class SessionAuthGuard implements CanActivate {
 }
 
 /** Injects the authenticated session context set by SessionAuthGuard. */
+//SessionAuthGuard request ko authenticate karta hai, aur CurrentAuth us authenticated user ka data Controller ke method tak pahunchata hai.
 export const CurrentAuth = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthenticatedSessionContext => {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();

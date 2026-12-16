@@ -29,6 +29,7 @@ export class ResponseInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     if (context.getType() !== 'http') {
+      //controller ka result bina transformation ke aage bhejo.
       return next.handle();
     }
 
@@ -49,6 +50,7 @@ export class ResponseInterceptor implements NestInterceptor {
 
     //next.handle() controller execution ka Observable deta hai,
     // aur return us Observable ko interceptor ke caller (NestJS pipeline) tak pahunchata hai.
+    // controller ka result transform karke aage bhejo.
     return next.handle().pipe(
       map((data: unknown) => {
         if (data instanceof StreamableFile) {

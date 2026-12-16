@@ -25,6 +25,19 @@ import { RedisModule } from './redis/redis.module';
       isGlobal: true,
       cache: true,
       envFilePath: resolveEnvFilePath(process.env.NODE_ENV),
+
+      // ConfigModule .env aur process.env se environment variables load karta hai.
+      //
+      // Agar validate: validateEnv use karte hain, toh loaded values validateEnv ko milti hain.
+      // validateEnv values ko validate aur normalize karta hai, aur missing optional
+      // values ke liye default values bhi provide kar sakta hai.
+      //
+      // validateEnv ka returned object ConfigService ki final configuration banta hai.
+      // Isliye config.get() se validated aur normalized values milti hain.
+      //
+      // Agar validateEnv use nahi karte, toh ConfigService loaded environment
+      // configuration se directly values read karta hai, bina custom validation ke.
+
       validate: validateEnv,
     }),
     DatabaseModule,

@@ -101,6 +101,7 @@ export class RedisService implements OnModuleDestroy {
     value: string,
     ttlSeconds: number,
   ): Promise<boolean> {
+    //NX ka matlab: agar key pehle se exist karti hai toh usko dobara set mat karo.
     const result = await this.client.set(key, value, 'EX', ttlSeconds, 'NX');
     return result === 'OK';
   }
