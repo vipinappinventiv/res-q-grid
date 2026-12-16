@@ -30,32 +30,12 @@ export class RateLimitService {
       throw new Error('RateLimitService.consume requires at least one bucket');
     }
 
-    buckets = [
-      {
-        name: 'register-email',
-        identity: 'rahul@example.com',
-        limit: 3,
-        windowSeconds: 60,
-      },
-      {
-        name: 'register-ip',
-        identity: '127.0.0.1',
-        limit: 5,
-        windowSeconds: 20,
-      },
-    ];
-
     const keys = buckets.map((bucket) =>
       rateLimitRedisKey(
         bucket.name,
         hashRateLimitIdentity(bucket.identity, this.secret),
       ),
     );
-
-    [
-      'rate-limit:register-email:b07c7f2679f30adf1a07b9a5be4dd91b',
-      'rate-limit:register-ip:b07c7f2679f30adf1a07b9a5be4dd91b',
-    ];
 
     const member = randomBytes(16).toString('hex');
     const args: (string | number)[] = [buckets.length, member];

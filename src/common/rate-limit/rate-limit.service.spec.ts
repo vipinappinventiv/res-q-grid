@@ -21,9 +21,12 @@ describe('normalizeRateLimitIdentity', () => {
     );
   });
 
-  it('trims phone-shaped values without changing digits', () => {
+  it('compacts phone-shaped values like register/login DTOs', () => {
     expect(normalizeRateLimitIdentity('  +91 98765 43210 ')).toBe(
-      '+91 98765 43210',
+      '+919876543210',
+    );
+    expect(normalizeRateLimitIdentity('00 1 (415) 555-2671')).toBe(
+      '+14155552671',
     );
   });
 });
@@ -242,6 +245,51 @@ describe('RateLimitService', () => {
 
     expect(sets.get(keys[0])?.size).toBe(1);
     expect(sets.get(keys[1])?.size).toBe(1);
+  });
+
+  it('blocks register-style multi-bucket checks without incrementing any bucket', async () => {
+    const emailKey = rateLimitRedisKey(
+      'register-email',
+      hashRateLimitIdentity('ada@example.com', rateLimitHashSecret),
+    );
+    const phoneKey = rateLimitRedisKey(
+      'register-phone',
+      hashRateLimitIdentity('+14155552671', rateLimitHashSecret),
+    );
+    const ipKey = rateLimitRedisKey(
+      'register-ip',
+      hashRateLimitIdentity('203.0.113.10', rateLimitHashSecret),
+    );
+
+    seedMember(sets, emailKey, 'prior-1', clockMs - 1_000);
+    seedMember(sets, emailKey, 'prior-2', clockMs - 500);
+    seedMember(sets, emailKey, 'prior-3', clockMs - 100);
+
+    const decision = await service.consume([
+      {
+        name: 'register-ip',
+        identity: '203.0.113.10',
+        limit: 5,
+        windowSeconds: 900,
+      },
+      {
+        name: 'register-email',
+        identity: 'ada@example.com',
+        limit: 3,
+        windowSeconds: 900,
+      },
+      {
+        name: 'register-phone',
+        identity: '+14155552671',
+        limit: 3,
+        windowSeconds: 900,
+      },
+    ]);
+
+    expect(decision.allowed).toBe(false);
+    expect(sets.get(emailKey)?.size).toBe(3);
+    expect(sets.get(phoneKey)?.size ?? 0).toBe(0);
+    expect(sets.get(ipKey)?.size ?? 0).toBe(0);
   });
 
   it('blocks when one bucket is exhausted without incrementing any bucket', async () => {

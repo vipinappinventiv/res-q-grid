@@ -12,7 +12,10 @@ const BODY_FIELD_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 
 /**
  * Normalizes an identity before HMAC.
- * Email-shaped values are lowercased; phone/other values are trimmed only.
+ * Email-shaped values match auth email normalization (trim + lowercase).
+ * Other values follow the same phone compacting as register/login DTOs
+ * (strip separators, convert a leading 00 to +) so rate-limit buckets align
+ * even though this guard runs before ValidationPipe transforms the body.
  */
 export function normalizeRateLimitIdentity(value: string): string {
   const trimmed = value.trim();
@@ -21,7 +24,8 @@ export function normalizeRateLimitIdentity(value: string): string {
     return trimmed.toLowerCase();
   }
 
-  return trimmed;
+  const compact = trimmed.replace(/[\s()-]/g, '');
+  return compact.startsWith('00') ? `+${compact.slice(2)}` : compact;
 }
 
 /** HMAC-SHA256 hex of a normalized identity. Never log the result. */

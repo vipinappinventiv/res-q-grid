@@ -62,11 +62,16 @@ import type { AuthenticatedSessionContext } from './../src/modules/auth/session-
 import { HealthService } from './../src/modules/health/health.service';
 import type { HealthReport } from './../src/modules/health/health.types';
 import { OrganizationsService } from './../src/modules/organizations/organizations.service';
+import { RateLimitService } from './../src/common/rate-limit/rate-limit.service';
 
 const GENERATED_REQUEST_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+const allowAllRateLimits = {
+  consume: jest.fn().mockResolvedValue({ allowed: true }),
+};
 
 const healthyReport: HealthReport = {
   status: 'ok',
@@ -99,6 +104,8 @@ describe('AppController (e2e)', () => {
       .useValue({
         check: jest.fn().mockResolvedValue(healthyReport),
       })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -283,6 +290,8 @@ describe('Error response format (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ register: registerMock })
       .compile();
@@ -411,6 +420,8 @@ describe('GET /api/v1/auth/check-availability (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ checkAvailability: checkAvailabilityMock })
       .compile();
@@ -505,6 +516,8 @@ describe('POST /api/v1/auth/resend-otp (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ resendOtp: resendMock })
       .compile();
@@ -591,6 +604,8 @@ describe('POST /api/v1/auth/forgot-password (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ forgotPassword: forgotMock })
       .compile();
@@ -633,6 +648,8 @@ describe('POST /api/v1/auth/verify-password-reset-otp (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ verifyPasswordResetOtp: verifyResetMock })
       .compile();
@@ -701,6 +718,8 @@ describe('POST /api/v1/auth/reset-password (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ resetPassword: resetMock })
       .compile();
@@ -790,6 +809,8 @@ describe('POST /api/v1/auth/verify-otp (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ verifyOtp: verifyMock })
       .compile();
@@ -910,6 +931,8 @@ describe('POST /api/v1/auth/login (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(AuthService)
       .useValue({ login: loginMock })
       .compile();
@@ -1089,6 +1112,8 @@ describe('SessionAuthGuard (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(DatabaseService)
       .useValue({
         db: {
@@ -1275,6 +1300,8 @@ describe('POST /api/v1/auth/logout (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(DatabaseService)
       .useValue(createSessionDatabaseMock(store))
       .compile();
@@ -1425,6 +1452,8 @@ describe('GET /api/v1/auth/profile (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(DatabaseService)
       .useValue(createSessionDatabaseMock(store))
       .overrideProvider(AuthService)
@@ -1608,6 +1637,8 @@ describe('GET /api/v1/organizations/types (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(DatabaseService)
       .useValue(createSessionDatabaseMock(store))
       .compile();
@@ -1736,6 +1767,8 @@ describe('POST /api/v1/organizations (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(DatabaseService)
       .useValue(createSessionDatabaseMock(store))
       .overrideProvider(OrganizationsService)
@@ -1926,6 +1959,8 @@ describe('POST /api/v1/organizations/:organizationId/locations (e2e)', () => {
     })
       .overrideProvider(HealthService)
       .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
       .overrideProvider(DatabaseService)
       .useValue(createSessionDatabaseMock(store))
       .overrideProvider(OrganizationsService)

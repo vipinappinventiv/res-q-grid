@@ -19,6 +19,8 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator';
+import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
   CHECK_AVAILABILITY_SUCCESS_MESSAGE,
@@ -33,6 +35,8 @@ import {
   OTP_RESEND_COOLDOWN_MESSAGE,
   PROFILE_SUCCESS_MESSAGE,
   PROFILE_SUMMARY,
+  RATE_LIMIT_EXCEEDED_MESSAGE,
+  RATE_LIMIT_UNAVAILABLE_MESSAGE,
   REGISTER_CONFLICT_MESSAGE,
   REGISTER_EMAIL_DELIVERY_MESSAGE,
   REGISTER_SUCCESS_MESSAGE,
@@ -62,6 +66,7 @@ import {
   type VerifyOtpResult,
   type VerifyPasswordResetOtpResult,
 } from './auth.service';
+import { LOGIN_RATE_LIMIT, REGISTER_RATE_LIMIT } from './auth.rate-limit';
 import { CheckAvailabilityDto } from './dto/check-availability.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
@@ -80,6 +85,8 @@ export class AuthController {
 
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
+  @UseGuards(RateLimitGuard)
+  @RateLimit(REGISTER_RATE_LIMIT)
   @ApiOperation({ summary: REGISTER_SUMMARY })
   @ApiCreatedResponse({
     description: 'Pending registration; verification OTP emailed.',
@@ -105,7 +112,8 @@ export class AuthController {
     },
   })
   @ApiServiceUnavailableResponse({
-    description: 'Verification email could not be delivered.',
+    description:
+      'Verification email could not be delivered, or rate-limit storage is unavailable.',
     schema: {
       example: {
         success: false,
@@ -115,11 +123,12 @@ export class AuthController {
     },
   })
   @ApiTooManyRequestsResponse({
-    description: 'Shared OTP resend cooldown is still active.',
+    description:
+      'Registration rate limit exceeded, or shared OTP resend cooldown is still active.',
     schema: {
       example: {
         success: false,
-        message: OTP_RESEND_COOLDOWN_MESSAGE,
+        message: RATE_LIMIT_EXCEEDED_MESSAGE,
         errors: [],
       },
     },
@@ -357,6 +366,8 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  @RateLimit(LOGIN_RATE_LIMIT)
   @ApiOperation({ summary: LOGIN_SUMMARY })
   @ApiOkResponse({
     description: 'Credentials accepted; opaque session token issued.',
@@ -402,6 +413,26 @@ export class AuthController {
       example: {
         success: false,
         message: LOGIN_INVALID_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Login rate limit exceeded.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_EXCEEDED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Rate-limit storage is unavailable.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_UNAVAILABLE_MESSAGE,
         errors: [],
       },
     },

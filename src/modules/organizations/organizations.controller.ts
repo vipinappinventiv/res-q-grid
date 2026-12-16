@@ -15,9 +15,13 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiServiceUnavailableResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { RateLimit } from '../../common/rate-limit/rate-limit.decorator';
+import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
   CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
@@ -28,12 +32,18 @@ import {
   ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   ORGANIZATION_TYPES_SUMMARY,
+  RATE_LIMIT_EXCEEDED_MESSAGE,
+  RATE_LIMIT_UNAVAILABLE_MESSAGE,
   SESSION_UNAUTHORIZED_MESSAGE,
 } from '../../constants/messages.constants';
 import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { CreateOrganizationLocationDto } from './dto/create-organization-location.dto';
+import {
+  CREATE_ORGANIZATION_LOCATION_RATE_LIMIT,
+  CREATE_ORGANIZATION_RATE_LIMIT,
+} from './organizations.rate-limit';
 import {
   OrganizationsService,
   type CreateOrganizationLocationResult,
@@ -134,7 +144,8 @@ export class OrganizationsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(SessionAuthGuard)
+  @UseGuards(SessionAuthGuard, RateLimitGuard)
+  @RateLimit(CREATE_ORGANIZATION_RATE_LIMIT)
   @ApiOperation({ summary: CREATE_ORGANIZATION_SUMMARY })
   @ApiCreatedResponse({
     description:
@@ -170,6 +181,26 @@ export class OrganizationsController {
       },
     },
   })
+  @ApiTooManyRequestsResponse({
+    description: 'Organization creation rate limit exceeded.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_EXCEEDED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Rate-limit storage is unavailable.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_UNAVAILABLE_MESSAGE,
+        errors: [],
+      },
+    },
+  })
   @ResponseMessage(CREATE_ORGANIZATION_SUCCESS_MESSAGE)
   create(
     @CurrentAuth() auth: AuthenticatedSessionContext,
@@ -180,7 +211,8 @@ export class OrganizationsController {
 
   @Post(':organizationId/locations')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(SessionAuthGuard)
+  @UseGuards(SessionAuthGuard, RateLimitGuard)
+  @RateLimit(CREATE_ORGANIZATION_LOCATION_RATE_LIMIT)
   @ApiOperation({ summary: CREATE_ORGANIZATION_LOCATION_SUMMARY })
   @ApiCreatedResponse({
     description: 'Organization location created.',
@@ -235,6 +267,26 @@ export class OrganizationsController {
       example: {
         success: false,
         message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Organization location creation rate limit exceeded.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_EXCEEDED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Rate-limit storage is unavailable.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_UNAVAILABLE_MESSAGE,
         errors: [],
       },
     },
