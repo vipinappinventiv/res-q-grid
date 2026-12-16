@@ -9,6 +9,7 @@ import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { requestIdMiddleware } from '../common/request-id/request-id';
 import type { AppConfig } from '../config/env.validation';
+import { corsOptionsFor } from './web-cors';
 import {
   API_PREFIX,
   DOCS_PATH,
@@ -21,12 +22,19 @@ import {
 } from '../constants/app.constants';
 
 export function configureApp(app: INestApplication): void {
+  const config = app.get(ConfigService<AppConfig, true>);
+  app.enableCors(
+    corsOptionsFor(
+      config.get('NODE_ENV', { infer: true }),
+      process.env.WEB_ORIGINS,
+    ),
+  );
   app.use(requestIdMiddleware);
   app.setGlobalPrefix(API_PREFIX, {
     exclude: [{ path: HEALTH_ROUTE, method: RequestMethod.GET }],
   });
   app.useGlobalPipes(createValidationPipe());
-  app.use(helmet());
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   mountSwagger(app);
 }
 
