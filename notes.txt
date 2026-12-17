@@ -128,3 +128,11 @@ lsof -i :3000
 kill -9 30495
   
  */
+
+
+ LEARNING PENDING 
+
+ 1. Rate limiting me slidin window lua script
+ 2. admin bootstrap 
+ 3. Search wala pura logic
+ 4.

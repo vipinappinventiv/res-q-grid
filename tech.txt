@@ -7,3 +7,9 @@ Swagger
 
 
 
+DB 
+PostGIS - Location
+PG triagram - searching keyword in search API
+
+
+

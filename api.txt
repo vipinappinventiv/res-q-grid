@@ -1,0 +1,114 @@
+Register fucntion
+normalise input 
+send to resolveRegistrationUser()
+
+resolveRegistrationUser
+then check email aur phone is registered
+check if new user or pending user
+
+for new - createPendingUser
+for pending - resumePendingUser
+
+Now register done (data in db now) with password hash with argon
+and now OTP process
+
+issueAndDeliverOtp()
+pehle acquire cooldown (mens try to write once again)  acquireResendCooldown() -> otp:resend-cooldown:registration:1234567890 -> 1234567890 is userId and value is 1
+if ho gaya then redis me set ->  otp:registration:1234567890 -> 1234567890 is userId and value is hash otp with hmac + sha256
+then send email
+
+and return email to user 
+
+
+Resend OTP
+resend otp with email and purpose 
+purpose can be two type registration and password reset
+registration me user nhi mila ya otp verify hua hai already to returrn nahi to fir otp bhejo issueAndDeliverOtp() se 
+password reset me agar eleigibile hoga like active , otp verified and user tab otp bhejo issueAndDeliverOtp() se 
+
+Verify OTP
+find user by email
+agar mila to redis lua script se confirm karo ki ha otp sahi hai accept hua to thik nahi to throw excpetion
+generate session token - random 32 digit ka character 
+then usse hash banao uska - sha256 se 
+30 days baad expiration time banao
+now ek trsanstion banano jisme 1. users table upate with otp verified at and upadted at 2.sessions table me user id , token hash and expiresat dal do
+ab organisation ka value load karo and finally reponse return with session token expiry and user detial and organisatino
+
+Login
+Check identifier if email or phone 
+if email then look up by email else phone
+if user mila then uska pasword hash lo aur api request ka password lo aur argon se compare karo
+if password accepted then session token banao
+us session token se fir hash banao
+fir wo session data jake session table me dal do 
+aur organisation wala chij karo jo verify otp me kiya tha aur api response
+
+Logout 
+session guard session data set karta hai fir controller me jata hai fir service me
+service me wo session guard se session id lega aur session table me jake revoked at ka current date kar dega bas
+
+Forgot Password 
+find by email
+if mila then send otp with issueAndDeliverOtp
+here first acquire cooldown - otp:resend-cooldown:password_reset:1234567890 , 1
+then set otp  otp:password_reset:1234567890 , otp hash
+return email
+
+Verify Password Reset OTP
+find by email
+confirm with redis
+generate reset token - random 32 digit ka character
+then usse hash banao uska - sha256 se
+1 min baad expiration time banao
+password-reset:tokenhash , value is userid and set in redis
+then return token and expires at
+
+Reset Password 
+api me token lo uska hash banao
+Lua script se usse key banao aur check if data comes
+wo data userID hoga
+ab new passowrd ka argo se hash banao
+fir transation banao jsime pehle to user table me password upadate and also session table me revokedAt now kar do
+
+Create Organisation
+get type from the api request like household ngo sherlter etc
+based on type jaano ki donate hai ki reciever hai ki transport hai 
+then also get if status like pening verification aur sctive
+then start transaction 1. insert in organisaiotn name , type , status, capability, createdByUserId and 2. in membership add userId, organizationId, role to owner 
+and status to active
+now return the organisation and membership in one data
+
+Create Location of Organistion
+auth , api request ka data, aur organisaotion ID milega
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
