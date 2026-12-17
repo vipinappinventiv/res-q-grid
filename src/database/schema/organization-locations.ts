@@ -59,5 +59,7 @@ export const organizationLocations = pgTable(
       table.status,
     ),
     index('organization_locations_location_gix').using('gist', table.location),
+    // Expression index on lower(city) (`organization_locations_city_lower_idx`)
+    // is created in SQL migration 0003 alongside pg_trgm setup.
   ],
 );

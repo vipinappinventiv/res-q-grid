@@ -1,4 +1,7 @@
-import { RATE_LIMIT_WINDOW_1_HOUR_SECONDS } from '../../common/rate-limit/rate-limit.constants';
+import {
+  RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+  RATE_LIMIT_WINDOW_15_MINUTES_SECONDS,
+} from '../../common/rate-limit/rate-limit.constants';
 import {
   RateLimitSourceType,
   type RateLimitOptions,
@@ -36,6 +39,24 @@ export const CREATE_ORGANIZATION_LOCATION_RATE_LIMIT: RateLimitOptions = {
       source: { type: RateLimitSourceType.IP },
       limit: 20,
       windowSeconds: RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+    },
+  ],
+};
+
+/** Rate-limit policies for GET /organizations/search. */
+export const SEARCH_ORGANIZATIONS_RATE_LIMIT: RateLimitOptions = {
+  policies: [
+    {
+      name: 'search-organizations-user',
+      source: { type: RateLimitSourceType.AUTH_USER },
+      limit: 60,
+      windowSeconds: RATE_LIMIT_WINDOW_15_MINUTES_SECONDS,
+    },
+    {
+      name: 'search-organizations-ip',
+      source: { type: RateLimitSourceType.IP },
+      limit: 120,
+      windowSeconds: RATE_LIMIT_WINDOW_15_MINUTES_SECONDS,
     },
   ],
 };

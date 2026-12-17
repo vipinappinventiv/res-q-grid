@@ -1,4 +1,5 @@
 import { RATE_LIMIT_HASH_SECRET_MIN_LENGTH } from '../common/rate-limit/rate-limit.constants';
+import { ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH } from '../constants/organization-search.constants';
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
 import {
   SESSION_TTL_SECONDS_DEFAULT,
@@ -16,6 +17,7 @@ export interface AppConfig {
   REDIS_URL: string;
   OTP_HASH_SECRET: string;
   RATE_LIMIT_HASH_SECRET: string;
+  SEARCH_CURSOR_HMAC_SECRET: string;
   RESEND_API_KEY: string;
   RESEND_FROM_EMAIL: string;
   SESSION_TTL_SECONDS: number;
@@ -33,6 +35,10 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
   const otpHashSecret = parseOtpHashSecret(config.OTP_HASH_SECRET, errors);
   const rateLimitHashSecret = parseRateLimitHashSecret(
     config.RATE_LIMIT_HASH_SECRET,
+    errors,
+  );
+  const searchCursorHmacSecret = parseSearchCursorHmacSecret(
+    config.SEARCH_CURSOR_HMAC_SECRET,
     errors,
   );
   const resendApiKey = parseResendApiKey(config.RESEND_API_KEY, errors);
@@ -53,6 +59,7 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     redisUrl === undefined ||
     otpHashSecret === undefined ||
     rateLimitHashSecret === undefined ||
+    searchCursorHmacSecret === undefined ||
     resendApiKey === undefined ||
     resendFromEmail === undefined ||
     sessionTtlSeconds === undefined
@@ -67,6 +74,7 @@ export function validateEnv(config: Record<string, unknown>): AppConfig {
     REDIS_URL: redisUrl,
     OTP_HASH_SECRET: otpHashSecret,
     RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
+    SEARCH_CURSOR_HMAC_SECRET: searchCursorHmacSecret,
     RESEND_API_KEY: resendApiKey,
     RESEND_FROM_EMAIL: resendFromEmail,
     SESSION_TTL_SECONDS: sessionTtlSeconds,
@@ -166,6 +174,24 @@ function parseRateLimitHashSecret(
 
   errors.push(
     `RATE_LIMIT_HASH_SECRET must be at least ${RATE_LIMIT_HASH_SECRET_MIN_LENGTH} characters`,
+  );
+  return undefined;
+}
+
+function parseSearchCursorHmacSecret(
+  value: unknown,
+  errors: string[],
+): string | undefined {
+  if (typeof value === 'string') {
+    const secret = value.trim();
+
+    if (secret.length >= ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH) {
+      return secret;
+    }
+  }
+
+  errors.push(
+    `SEARCH_CURSOR_HMAC_SECRET must be at least ${ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
   );
   return undefined;
 }

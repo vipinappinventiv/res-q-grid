@@ -74,5 +74,7 @@ export const organizations = pgTable(
     ),
     index('organizations_status_type_idx').on(table.status, table.type),
     index('organizations_created_by_user_id_idx').on(table.createdByUserId),
+    // GIN trigram index (`organizations_name_trgm_idx`) is created in SQL
+    // migration 0003 — requires pg_trgm opclass not expressed here.
   ],
 );

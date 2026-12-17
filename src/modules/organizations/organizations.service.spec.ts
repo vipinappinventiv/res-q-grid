@@ -607,6 +607,322 @@ describe('OrganizationsService', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
+
+  describe('getDetail', () => {
+    const auth: AuthenticatedSessionContext = {
+      userId: 'user-1',
+      sessionId: 'session-1',
+      user: {
+        id: 'user-1',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+
+    const organizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const primaryLocationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const secondaryLocationId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const inactiveLocationId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const foreignLocationId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+    const primaryLocation = {
+      id: primaryLocationId,
+      name: 'Main branch',
+      addressLine1: '1 Marine Drive',
+      addressLine2: null,
+      city: 'Mumbai',
+      state: 'Maharashtra',
+      country: 'IN',
+      postalCode: '400001',
+      isPrimary: true,
+    };
+
+    const secondaryLocation = {
+      id: secondaryLocationId,
+      name: 'Delhi branch',
+      addressLine1: '1 CP',
+      addressLine2: null,
+      city: 'Delhi',
+      state: 'Delhi',
+      country: 'IN',
+      postalCode: '110001',
+      isPrimary: false,
+    };
+
+    let organizationRow:
+      | {
+          id: string;
+          name: string;
+          type: string;
+          capability: string;
+          status: string;
+          approvedAt: Date | null;
+        }
+      | undefined;
+    let membershipId: string | undefined;
+    let activeLocations: Array<typeof primaryLocation>;
+    let service: OrganizationsService;
+
+    beforeEach(() => {
+      organizationRow = {
+        id: organizationId,
+        name: 'ABC NGO',
+        type: 'NGO',
+        capability: 'RECEIVE',
+        status: 'ACTIVE',
+        approvedAt: new Date('2026-01-01T00:00:00.000Z'),
+      };
+      membershipId = undefined;
+      activeLocations = [primaryLocation, secondaryLocation];
+
+      const database = {
+        db: {
+          select: jest.fn(() => ({
+            from: jest.fn((table: unknown) => ({
+              where: jest.fn(() => {
+                if (table === organizations) {
+                  return {
+                    limit: jest.fn(async () =>
+                      organizationRow === undefined ? [] : [organizationRow],
+                    ),
+                  };
+                }
+
+                if (table === memberships) {
+                  return {
+                    limit: jest.fn(async () =>
+                      membershipId === undefined ? [] : [{ id: membershipId }],
+                    ),
+                  };
+                }
+
+                if (table === organizationLocations) {
+                  return {
+                    orderBy: jest.fn(async () => activeLocations),
+                  };
+                }
+
+                return {
+                  limit: jest.fn(async () => []),
+                  orderBy: jest.fn(async () => []),
+                };
+              }),
+            })),
+          })),
+        },
+      };
+
+      service = new OrganizationsService(
+        database as unknown as DatabaseService,
+      );
+    });
+
+    it('allows an ACTIVE member to access their organization', async () => {
+      membershipId = 'membership-1';
+
+      const result = await service.getDetail(auth, organizationId);
+
+      expect(result.viewerAccess).toBe('MEMBER');
+      expect(result.organization).toEqual({
+        id: organizationId,
+        name: 'ABC NGO',
+        type: 'NGO',
+        capability: 'RECEIVE',
+        verificationBadge: 'VERIFIED',
+      });
+      expect(result.selectedLocation?.id).toBe(primaryLocationId);
+    });
+
+    it.each(['PENDING_VERIFICATION', 'REJECTED', 'SUSPENDED'] as const)(
+      'allows an ACTIVE member to access a %s organization',
+      async (status) => {
+        membershipId = 'membership-1';
+        organizationRow = {
+          ...organizationRow!,
+          status,
+          approvedAt: null,
+        };
+
+        const result = await service.getDetail(auth, organizationId);
+
+        expect(result.viewerAccess).toBe('MEMBER');
+        expect(result.organization.verificationBadge).toBe('UNVERIFIED');
+      },
+    );
+
+    it('allows an ACTIVE member to access a HOUSEHOLD organization', async () => {
+      membershipId = 'membership-1';
+      organizationRow = {
+        ...organizationRow!,
+        type: 'HOUSEHOLD',
+        capability: 'DONATE',
+        status: 'ACTIVE',
+      };
+
+      const result = await service.getDetail(auth, organizationId);
+
+      expect(result.viewerAccess).toBe('MEMBER');
+      expect(result.organization.type).toBe('HOUSEHOLD');
+    });
+
+    it('allows a non-member to access an ACTIVE non-HOUSEHOLD organization', async () => {
+      const result = await service.getDetail(auth, organizationId);
+
+      expect(result.viewerAccess).toBe('PUBLIC');
+      expect(result.organization.id).toBe(organizationId);
+    });
+
+    it.each(['PENDING_VERIFICATION', 'REJECTED', 'SUSPENDED'] as const)(
+      'hides %s organizations from non-members',
+      async (status) => {
+        organizationRow = { ...organizationRow!, status };
+
+        await expect(
+          service.getDetail(auth, organizationId),
+        ).rejects.toMatchObject({
+          message: ORGANIZATION_NOT_FOUND_MESSAGE,
+          status: HttpStatus.NOT_FOUND,
+        });
+      },
+    );
+
+    it('hides HOUSEHOLD organizations from non-members', async () => {
+      organizationRow = {
+        ...organizationRow!,
+        type: 'HOUSEHOLD',
+        capability: 'DONATE',
+      };
+
+      await expect(
+        service.getDetail(auth, organizationId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('selects the requested ACTIVE locationId', async () => {
+      const result = await service.getDetail(
+        auth,
+        organizationId,
+        secondaryLocationId,
+      );
+
+      expect(result.selectedLocation).toEqual({
+        id: secondaryLocationId,
+        label: 'Delhi branch',
+        addressLine1: '1 CP',
+        addressLine2: null,
+        city: 'Delhi',
+        state: 'Delhi',
+        country: 'IN',
+        postalCode: '110001',
+      });
+      expect(result.otherLocations.map((location) => location.id)).toEqual([
+        primaryLocationId,
+      ]);
+    });
+
+    it('returns 404 for an unknown locationId', async () => {
+      await expect(
+        service.getDetail(auth, organizationId, inactiveLocationId),
+      ).rejects.toMatchObject({
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+      });
+    });
+
+    it('returns 404 for a foreign organization locationId', async () => {
+      await expect(
+        service.getDetail(auth, organizationId, foreignLocationId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('returns 404 for an inactive locationId (absent from ACTIVE list)', async () => {
+      await expect(
+        service.getDetail(auth, organizationId, inactiveLocationId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('selects the primary ACTIVE location when locationId is omitted', async () => {
+      const result = await service.getDetail(auth, organizationId);
+
+      expect(result.selectedLocation?.id).toBe(primaryLocationId);
+      expect(result.otherLocations.map((location) => location.id)).toEqual([
+        secondaryLocationId,
+      ]);
+    });
+
+    it('selects the deterministic ACTIVE fallback when no primary exists', async () => {
+      activeLocations = [
+        { ...secondaryLocation, isPrimary: false },
+        {
+          id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+          name: 'Later branch',
+          addressLine1: '2 Later St',
+          addressLine2: null,
+          city: 'Pune',
+          state: 'Maharashtra',
+          country: 'IN',
+          postalCode: '411001',
+          isPrimary: false,
+        },
+      ];
+
+      const result = await service.getDetail(auth, organizationId);
+
+      expect(result.selectedLocation?.id).toBe(secondaryLocationId);
+      expect(result.otherLocations).toHaveLength(1);
+      expect(result.otherLocations[0]?.id).toBe(
+        'ffffffff-ffff-4fff-8fff-ffffffffffff',
+      );
+    });
+
+    it('returns selectedLocation null when there are no ACTIVE locations', async () => {
+      activeLocations = [];
+
+      const result = await service.getDetail(auth, organizationId);
+
+      expect(result.selectedLocation).toBeNull();
+      expect(result.otherLocations).toEqual([]);
+    });
+
+    it('excludes the selected location from otherLocations', async () => {
+      const result = await service.getDetail(
+        auth,
+        organizationId,
+        primaryLocationId,
+      );
+
+      expect(
+        result.otherLocations.some(
+          (location) => location.id === primaryLocationId,
+        ),
+      ).toBe(false);
+      expect(result.otherLocations.map((location) => location.id)).toEqual([
+        secondaryLocationId,
+      ]);
+    });
+
+    it('treats users without ACTIVE membership as PUBLIC', async () => {
+      membershipId = undefined;
+
+      const result = await service.getDetail(auth, organizationId);
+
+      expect(result.viewerAccess).toBe('PUBLIC');
+    });
+
+    it('returns 404 when the organization does not exist', async () => {
+      organizationRow = undefined;
+
+      await expect(
+        service.getDetail(auth, organizationId),
+      ).rejects.toMatchObject({
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        status: HttpStatus.NOT_FOUND,
+      });
+    });
+  });
 });
 
 function sqlFragmentIncludes(fragment: unknown, needle: string): boolean {

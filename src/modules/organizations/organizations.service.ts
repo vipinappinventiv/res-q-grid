@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import {
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
@@ -75,6 +75,48 @@ export interface CreateOrganizationLocationResult {
   location: CreatedOrganizationLocation;
 }
 
+export type OrganizationDetailViewerAccess = 'MEMBER' | 'PUBLIC';
+
+export type OrganizationDetailVerificationBadge = 'VERIFIED' | 'UNVERIFIED';
+
+export interface OrganizationDetailOrganization {
+  id: string;
+  name: string;
+  type: OrganizationType;
+  capability: OrganizationCapability;
+  verificationBadge: OrganizationDetailVerificationBadge;
+}
+
+export interface OrganizationDetailLocation {
+  id: string;
+  label: string;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  state: string;
+  country: string;
+  postalCode: string;
+}
+
+export interface OrganizationDetailResult {
+  organization: OrganizationDetailOrganization;
+  selectedLocation: OrganizationDetailLocation | null;
+  otherLocations: OrganizationDetailLocation[];
+  viewerAccess: OrganizationDetailViewerAccess;
+}
+
+interface ActiveLocationRow {
+  id: string;
+  name: string;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  state: string;
+  country: string;
+  postalCode: string;
+  isPrimary: boolean;
+}
+
 const LOCATION_CREATE_ROLES: ReadonlySet<string> = new Set([
   'OWNER',
   'ADMIN',
@@ -89,6 +131,111 @@ export class OrganizationsService {
   listTypes(): OrganizationTypesResult {
     return {
       participationTypes: PARTICIPATION_TYPES,
+    };
+  }
+
+  /**
+   * Returns organization details for an ACTIVE member (any org status/type)
+   * or for public discovery of ACTIVE non-HOUSEHOLD organizations.
+   * Inaccessible orgs/locations are indistinguishable 404s.
+   */
+  async getDetail(
+    auth: AuthenticatedSessionContext,
+    organizationId: string,
+    locationId?: string,
+  ): Promise<OrganizationDetailResult> {
+    const [organization] = await this.database.db
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        type: organizations.type,
+        capability: organizations.capability,
+        status: organizations.status,
+        approvedAt: organizations.approvedAt,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
+      .limit(1);
+
+    if (organization === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+
+    const [membershipRow, activeLocations] = await Promise.all([
+      this.database.db
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.userId, auth.userId),
+            eq(memberships.organizationId, organizationId),
+            eq(memberships.status, 'ACTIVE'),
+          ),
+        )
+        .limit(1)
+        .then((rows) => rows[0]),
+      this.database.db
+        .select({
+          id: organizationLocations.id,
+          name: organizationLocations.name,
+          addressLine1: organizationLocations.addressLine1,
+          addressLine2: organizationLocations.addressLine2,
+          city: organizationLocations.city,
+          state: organizationLocations.state,
+          country: organizationLocations.country,
+          postalCode: organizationLocations.postalCode,
+          isPrimary: organizationLocations.isPrimary,
+        })
+        .from(organizationLocations)
+        .where(
+          and(
+            eq(organizationLocations.organizationId, organizationId),
+            eq(organizationLocations.status, 'ACTIVE'),
+          ),
+        )
+        .orderBy(
+          desc(organizationLocations.isPrimary),
+          asc(organizationLocations.createdAt),
+          asc(organizationLocations.id),
+        ),
+    ]);
+
+    const isMember = membershipRow !== undefined;
+
+    if (!isMember) {
+      if (
+        organization.status !== 'ACTIVE' ||
+        organization.type === 'HOUSEHOLD'
+      ) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+    }
+
+    const selectedLocationRow = selectActiveLocation(
+      activeLocations,
+      locationId,
+    );
+
+    return {
+      organization: {
+        id: organization.id,
+        name: organization.name,
+        type: organization.type,
+        capability: organization.capability,
+        verificationBadge:
+          organization.approvedAt === null ||
+          organization.approvedAt === undefined
+            ? 'UNVERIFIED'
+            : 'VERIFIED',
+      },
+      selectedLocation:
+        selectedLocationRow === null
+          ? null
+          : toDetailLocation(selectedLocationRow),
+      otherLocations: activeLocations
+        .filter((location) => location.id !== selectedLocationRow?.id)
+        .map(toDetailLocation),
+      viewerAccess: isMember ? 'MEMBER' : 'PUBLIC',
     };
   }
 
@@ -257,4 +404,38 @@ export class OrganizationsService {
       throw new ForbiddenException(ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE);
     }
   }
+}
+
+/**
+ * Explicit locationId must match an ACTIVE location for this org (404 otherwise).
+ * When omitted: primary ACTIVE first (via query order), else deterministic first ACTIVE.
+ */
+function selectActiveLocation(
+  activeLocations: ActiveLocationRow[],
+  locationId: string | undefined,
+): ActiveLocationRow | null {
+  if (locationId !== undefined) {
+    const match = activeLocations.find((location) => location.id === locationId);
+    if (match === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+    return match;
+  }
+
+  return activeLocations[0] ?? null;
+}
+
+function toDetailLocation(
+  location: ActiveLocationRow,
+): OrganizationDetailLocation {
+  return {
+    id: location.id,
+    label: location.name,
+    addressLine1: location.addressLine1,
+    addressLine2: location.addressLine2,
+    city: location.city,
+    state: location.state,
+    country: location.country,
+    postalCode: location.postalCode,
+  };
 }

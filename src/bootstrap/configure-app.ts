@@ -74,6 +74,14 @@ function buildOpenApiDocument(app: INestApplication) {
       .setTitle(APP_NAME)
       .setDescription(OPENAPI_DESCRIPTION)
       .setVersion(OPENAPI_VERSION)
+      .addBearerAuth(
+        {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'Opaque session token from login or OTP verification.',
+        },
+        'bearer',
+      )
       .build(),
   );
 }

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Controller,
   ForbiddenException,
@@ -39,12 +40,18 @@ import {
   CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
   CREATE_ORGANIZATION_SUCCESS_MESSAGE,
   FORGOT_PASSWORD_SUCCESS_MESSAGE,
+  ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   PROFILE_SUCCESS_MESSAGE,
+  RATE_LIMIT_EXCEEDED_MESSAGE,
   RESET_PASSWORD_INVALID_MESSAGE,
   RESET_PASSWORD_SUCCESS_MESSAGE,
+  SEARCH_COORDINATES_REQUIRED_MESSAGE,
+  SEARCH_LAT_LNG_PAIR_MESSAGE,
+  SEARCH_ORGANIZATIONS_SUCCESS_MESSAGE,
+  SEARCH_QUERY_OR_COORDINATES_MESSAGE,
   VERIFY_OTP_INVALID_MESSAGE,
   VERIFY_OTP_SUCCESS_MESSAGE,
   VERIFY_PASSWORD_RESET_OTP_INVALID_MESSAGE,
@@ -62,6 +69,7 @@ import type { AuthenticatedSessionContext } from './../src/modules/auth/session-
 import { HealthService } from './../src/modules/health/health.service';
 import type { HealthReport } from './../src/modules/health/health.types';
 import { OrganizationsService } from './../src/modules/organizations/organizations.service';
+import { OrganizationSearchService } from './../src/modules/organizations/search/organization-search.service';
 import { RateLimitService } from './../src/common/rate-limit/rate-limit.service';
 
 const GENERATED_REQUEST_ID =
@@ -2165,6 +2173,501 @@ describe('POST /api/v1/organizations/:organizationId/locations (e2e)', () => {
       .expect((response: { body: { message: string } }) => {
         expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
         expect(createLocationMock).not.toHaveBeenCalled();
+      });
+  });
+});
+
+describe('GET /api/v1/organizations/search (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+  let searchForApiMock: jest.Mock;
+  let rateLimitConsume: jest.Mock;
+
+  const searchPath = `/${API_PREFIX}/organizations/search`;
+  const token = 'opaque-session-token-org-search';
+
+  beforeEach(async () => {
+    store = [];
+    searchForApiMock = jest.fn();
+    rateLimitConsume = jest.fn().mockResolvedValue({ allowed: true });
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue({ consume: rateLimitConsume })
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .overrideProvider(OrganizationSearchService)
+      .useValue({
+        search: jest.fn(),
+        searchForApi: searchForApiMock,
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-org-search',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  it('returns 401 without a token', () => {
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .query({ q: 'NGO' })
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: SESSION_UNAUTHORIZED_MESSAGE,
+          errors: [],
+          path: `${searchPath}?q=NGO`,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+        expect(searchForApiMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('returns 401 with an invalid token', () => {
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', 'Bearer unknown-token')
+      .query({ q: 'NGO' })
+      .expect(401)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SESSION_UNAUTHORIZED_MESSAGE);
+        expect(searchForApiMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects missing query and coordinates', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 400,
+          success: false,
+          message: VALIDATION_FAILED_MESSAGE,
+          errors: expect.arrayContaining([
+            SEARCH_QUERY_OR_COORDINATES_MESSAGE,
+          ]) as unknown,
+          path: searchPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+        expect(searchForApiMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects only lat without lng', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .query({ q: 'NGO', lat: '19.076' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(response.body.errors).toEqual(
+          expect.arrayContaining([SEARCH_LAT_LNG_PAIR_MESSAGE]),
+        );
+        expect(searchForApiMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects unknown query parameters', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .query({ q: 'NGO', radius: '5000' })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(searchForApiMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects out-of-range coordinates', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .query({ lat: '91', lng: '0' })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(searchForApiMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('returns the search response contract for a valid session', () => {
+    pushSession();
+    searchForApiMock.mockResolvedValueOnce({
+      items: [
+        {
+          organizationId: '0a222222-2222-4222-8222-222222222222',
+          name: 'ABC NGO',
+          organizationType: 'NGO',
+          capability: 'RECEIVE',
+          verificationBadge: 'VERIFIED',
+          matchedLocation: {
+            locationId: '0a222222-2222-4222-8222-222222222201',
+            city: 'Mumbai',
+            state: 'Maharashtra',
+            country: 'IN',
+          },
+          distanceMeters: 2400,
+          viewerRelationship: 'NO_RELATIONSHIP',
+        },
+      ],
+      pagination: {
+        limit: 20,
+        hasMore: false,
+        nextCursor: null,
+      },
+    });
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .query({ q: 'NGO Delhi', lat: '19.076', lng: '72.8777', limit: '20' })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: SEARCH_ORGANIZATIONS_SUCCESS_MESSAGE,
+          data: {
+            items: [
+              {
+                organizationId: '0a222222-2222-4222-8222-222222222222',
+                name: 'ABC NGO',
+                organizationType: 'NGO',
+                capability: 'RECEIVE',
+                verificationBadge: 'VERIFIED',
+                matchedLocation: {
+                  locationId: '0a222222-2222-4222-8222-222222222201',
+                  city: 'Mumbai',
+                  state: 'Maharashtra',
+                  country: 'IN',
+                },
+                distanceMeters: 2400,
+                viewerRelationship: 'NO_RELATIONSHIP',
+              },
+            ],
+            pagination: {
+              limit: 20,
+              hasMore: false,
+              nextCursor: null,
+            },
+          },
+        });
+        expect(searchForApiMock).toHaveBeenCalledWith({
+          q: 'NGO Delhi',
+          latitude: 19.076,
+          longitude: 72.8777,
+          limit: 20,
+          cursor: undefined,
+          viewerUserId: 'user-1',
+        });
+      });
+  });
+
+  it('returns cursor pagination fields in the response envelope', () => {
+    pushSession();
+    searchForApiMock.mockResolvedValueOnce({
+      items: [
+        {
+          organizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          name: 'First NGO',
+          organizationType: 'NGO',
+          capability: 'RECEIVE',
+          verificationBadge: 'UNVERIFIED',
+          matchedLocation: null,
+          distanceMeters: null,
+          viewerRelationship: 'MEMBER',
+        },
+      ],
+      pagination: {
+        limit: 1,
+        hasMore: true,
+        nextCursor: 'signed-next-cursor',
+      },
+    });
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .query({ q: 'NGO', limit: '1', cursor: 'signed-prev-cursor' })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.success).toBe(true);
+        expect(response.body.data.pagination).toEqual({
+          limit: 1,
+          hasMore: true,
+          nextCursor: 'signed-next-cursor',
+        });
+        expect(searchForApiMock).toHaveBeenCalledWith({
+          q: 'NGO',
+          latitude: undefined,
+          longitude: undefined,
+          limit: 1,
+          cursor: 'signed-prev-cursor',
+          viewerUserId: 'user-1',
+        });
+      });
+  });
+
+  it('surfaces nearby-intent coordinates-required errors from the service', () => {
+    pushSession();
+    searchForApiMock.mockRejectedValueOnce(
+      new BadRequestException(SEARCH_COORDINATES_REQUIRED_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .query({ q: 'Hotel near me' })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(SEARCH_COORDINATES_REQUIRED_MESSAGE);
+      });
+  });
+
+  it('returns 429 when the organization search rate limit is exceeded', () => {
+    pushSession();
+    rateLimitConsume.mockResolvedValueOnce({
+      allowed: false,
+      retryAfterSeconds: 42,
+    });
+
+    return request(app.getHttpServer())
+      .get(searchPath)
+      .set('Authorization', `Bearer ${token}`)
+      .query({ q: 'NGO' })
+      .expect(429)
+      .expect('Retry-After', '42')
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 429,
+          success: false,
+          message: RATE_LIMIT_EXCEEDED_MESSAGE,
+          errors: [],
+          path: `${searchPath}?q=NGO`,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+        expect(searchForApiMock).not.toHaveBeenCalled();
+      });
+  });
+});
+
+describe('GET /api/v1/organizations/:organizationId (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+  let getDetailMock: jest.Mock;
+
+  const organizationId = '0a222222-2222-4222-8222-222222222222';
+  const locationId = '0a222222-2222-4222-8222-222222222201';
+  const detailPath = `/${API_PREFIX}/organizations/${organizationId}`;
+  const token = 'opaque-session-token-org-detail';
+
+  beforeEach(async () => {
+    store = [];
+    getDetailMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .overrideProvider(OrganizationsService)
+      .useValue({
+        listTypes: jest.fn(),
+        create: jest.fn(),
+        createLocation: jest.fn(),
+        getDetail: getDetailMock,
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-org-detail',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  it('returns 401 without a token', () => {
+    return request(app.getHttpServer())
+      .get(detailPath)
+      .expect(401)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          statusCode: 401,
+          success: false,
+          message: SESSION_UNAUTHORIZED_MESSAGE,
+          errors: [],
+          path: detailPath,
+          timestamp: expect.stringMatching(ISO_TIMESTAMP) as unknown,
+        });
+        expect(getDetailMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects an invalid organizationId UUID', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .get(`/${API_PREFIX}/organizations/not-a-uuid`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toMatch(/uuid/i);
+        expect(getDetailMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('rejects an invalid locationId UUID', () => {
+    pushSession();
+
+    return request(app.getHttpServer())
+      .get(detailPath)
+      .query({ locationId: 'not-a-uuid' })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(getDetailMock).not.toHaveBeenCalled();
+      });
+  });
+
+  it('returns the detail response contract for a valid session', () => {
+    pushSession();
+    getDetailMock.mockResolvedValueOnce({
+      organization: {
+        id: organizationId,
+        name: 'ABC NGO',
+        type: 'NGO',
+        capability: 'RECEIVE',
+        verificationBadge: 'VERIFIED',
+      },
+      selectedLocation: {
+        id: locationId,
+        label: 'Main branch',
+        addressLine1: '1 Marine Drive',
+        addressLine2: null,
+        city: 'Mumbai',
+        state: 'Maharashtra',
+        country: 'IN',
+        postalCode: '400001',
+      },
+      otherLocations: [],
+      viewerAccess: 'PUBLIC',
+    });
+
+    return request(app.getHttpServer())
+      .get(detailPath)
+      .query({ locationId })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
+          data: {
+            organization: {
+              id: organizationId,
+              name: 'ABC NGO',
+              type: 'NGO',
+              capability: 'RECEIVE',
+              verificationBadge: 'VERIFIED',
+            },
+            selectedLocation: {
+              id: locationId,
+              label: 'Main branch',
+              addressLine1: '1 Marine Drive',
+              addressLine2: null,
+              city: 'Mumbai',
+              state: 'Maharashtra',
+              country: 'IN',
+              postalCode: '400001',
+            },
+            otherLocations: [],
+            viewerAccess: 'PUBLIC',
+          },
+        });
+        expect(getDetailMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: 'user-1',
+            sessionId: 'session-org-detail',
+          }) as unknown,
+          organizationId,
+          locationId,
+        );
+      });
+  });
+
+  it('returns 404 when the organization is inaccessible', () => {
+    pushSession();
+    getDetailMock.mockRejectedValueOnce(
+      new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .get(detailPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(404)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(ORGANIZATION_NOT_FOUND_MESSAGE);
       });
   });
 });

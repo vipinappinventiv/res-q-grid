@@ -7,9 +7,12 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -28,33 +31,52 @@ import {
   CREATE_ORGANIZATION_LOCATION_SUMMARY,
   CREATE_ORGANIZATION_SUCCESS_MESSAGE,
   CREATE_ORGANIZATION_SUMMARY,
+  ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
+  ORGANIZATION_DETAIL_SUMMARY,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   ORGANIZATION_TYPES_SUMMARY,
   RATE_LIMIT_EXCEEDED_MESSAGE,
   RATE_LIMIT_UNAVAILABLE_MESSAGE,
+  SEARCH_COORDINATES_REQUIRED_MESSAGE,
+  SEARCH_LAT_LNG_PAIR_MESSAGE,
+  SEARCH_ORGANIZATIONS_SUCCESS_MESSAGE,
+  SEARCH_ORGANIZATIONS_SUMMARY,
+  SEARCH_QUERY_OR_COORDINATES_MESSAGE,
   SESSION_UNAUTHORIZED_MESSAGE,
+  VALIDATION_FAILED_MESSAGE,
 } from '../../constants/messages.constants';
 import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { CreateOrganizationLocationDto } from './dto/create-organization-location.dto';
+import { GetOrganizationDetailQueryDto } from './dto/get-organization-detail-query.dto';
+import { SearchOrganizationsDto } from './dto/search-organizations.dto';
 import {
   CREATE_ORGANIZATION_LOCATION_RATE_LIMIT,
   CREATE_ORGANIZATION_RATE_LIMIT,
+  SEARCH_ORGANIZATIONS_RATE_LIMIT,
 } from './organizations.rate-limit';
 import {
   OrganizationsService,
   type CreateOrganizationLocationResult,
   type CreateOrganizationResult,
+  type OrganizationDetailResult,
   type OrganizationTypesResult,
 } from './organizations.service';
+import {
+  OrganizationSearchService,
+  type OrganizationSearchApiResult,
+} from './search/organization-search.service';
 
 @ApiTags('Organizations')
 @Controller('organizations')
 export class OrganizationsController {
-  constructor(private readonly organizations: OrganizationsService) {}
+  constructor(
+    private readonly organizations: OrganizationsService,
+    private readonly organizationSearch: OrganizationSearchService,
+  ) {}
 
   @Get('types')
   @UseGuards(SessionAuthGuard)
@@ -140,6 +162,186 @@ export class OrganizationsController {
   @ResponseMessage(ORGANIZATION_TYPES_SUCCESS_MESSAGE)
   listTypes(): OrganizationTypesResult {
     return this.organizations.listTypes();
+  }
+
+  @Get('search')
+  @UseGuards(SessionAuthGuard, RateLimitGuard)
+  @RateLimit(SEARCH_ORGANIZATIONS_RATE_LIMIT)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({
+    summary: SEARCH_ORGANIZATIONS_SUMMARY,
+    description:
+      'Searches ACTIVE non-HOUSEHOLD organizations. Supports keyword, type, capability, city, and nearby modes. Ranking is computed in PostgreSQL. Requires a valid session (including during onboarding).',
+  })
+  @ApiOkResponse({
+    description: 'Discoverable organizations matching the search request.',
+    schema: {
+      example: {
+        success: true,
+        message: SEARCH_ORGANIZATIONS_SUCCESS_MESSAGE,
+        data: {
+          items: [
+            {
+              organizationId: '0a222222-2222-4222-8222-222222222222',
+              name: 'ABC NGO',
+              organizationType: 'NGO',
+              capability: 'RECEIVE',
+              verificationBadge: 'VERIFIED',
+              matchedLocation: {
+                locationId: '0a222222-2222-4222-8222-222222222201',
+                city: 'Mumbai',
+                state: 'Maharashtra',
+                country: 'IN',
+              },
+              distanceMeters: 2400,
+              viewerRelationship: 'NO_RELATIONSHIP',
+            },
+          ],
+          pagination: {
+            limit: 20,
+            hasMore: false,
+            nextCursor: null,
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Invalid query parameters, missing query/coordinates, invalid cursor, or nearby intent without coordinates.',
+    schema: {
+      example: {
+        success: false,
+        message: VALIDATION_FAILED_MESSAGE,
+        errors: [
+          SEARCH_QUERY_OR_COORDINATES_MESSAGE,
+          SEARCH_LAT_LNG_PAIR_MESSAGE,
+          SEARCH_COORDINATES_REQUIRED_MESSAGE,
+        ],
+      },
+    },
+  })
+  @ApiTooManyRequestsResponse({
+    description: 'Organization search rate limit exceeded.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_EXCEEDED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Rate-limit storage is unavailable.',
+    schema: {
+      example: {
+        success: false,
+        message: RATE_LIMIT_UNAVAILABLE_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(SEARCH_ORGANIZATIONS_SUCCESS_MESSAGE)
+  search(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Query() query: SearchOrganizationsDto,
+  ): Promise<OrganizationSearchApiResult> {
+    return this.organizationSearch.searchForApi({
+      q: query.q,
+      latitude: query.lat,
+      longitude: query.lng,
+      limit: query.limit,
+      cursor: query.cursor,
+      viewerUserId: auth.userId,
+    });
+  }
+
+  @Get(':organizationId')
+  @UseGuards(SessionAuthGuard)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({
+    summary: ORGANIZATION_DETAIL_SUMMARY,
+    description:
+      'Returns organization details and ACTIVE locations. ACTIVE members can access their organization in any status (including HOUSEHOLD). Non-members can only access ACTIVE non-HOUSEHOLD organizations. Invalid or inaccessible organization/location IDs return 404.',
+  })
+  @ApiOkResponse({
+    description: 'Organization details visible to the authenticated viewer.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
+        data: {
+          organization: {
+            id: '0a222222-2222-4222-8222-222222222222',
+            name: 'ABC NGO',
+            type: 'NGO',
+            capability: 'RECEIVE',
+            verificationBadge: 'VERIFIED',
+          },
+          selectedLocation: {
+            id: '0a222222-2222-4222-8222-222222222201',
+            label: 'Main branch',
+            addressLine1: '1 Marine Drive',
+            addressLine2: null,
+            city: 'Mumbai',
+            state: 'Maharashtra',
+            country: 'IN',
+            postalCode: '400001',
+          },
+          otherLocations: [],
+          viewerAccess: 'PUBLIC',
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId or locationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Organization missing, inaccessible to the viewer, or locationId invalid/inactive/foreign.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_DETAIL_SUCCESS_MESSAGE)
+  getDetail(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Query() query: GetOrganizationDetailQueryDto,
+  ): Promise<OrganizationDetailResult> {
+    return this.organizations.getDetail(auth, organizationId, query.locationId);
   }
 
   @Post()

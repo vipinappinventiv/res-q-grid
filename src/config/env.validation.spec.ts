@@ -1,4 +1,5 @@
 import { RATE_LIMIT_HASH_SECRET_MIN_LENGTH } from '../common/rate-limit/rate-limit.constants';
+import { ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH } from '../constants/organization-search.constants';
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
 import { SESSION_TTL_SECONDS_DEFAULT } from '../constants/session.constants';
 import { validateEnv } from './env.validation';
@@ -7,6 +8,7 @@ const databaseUrl = 'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
 const redisUrl = 'redis://localhost:6379';
 const otpHashSecret = 'test-only-otp-hash-secret-32chars!';
 const rateLimitHashSecret = 'test-only-rate-limit-hash-secret!!';
+const searchCursorHmacSecret = 'test-only-search-cursor-hmac-secret!!';
 const resendApiKey = 're_test_ci_only_not_a_real_key';
 const resendFromEmail = 'ResQGrid <onboarding@resend.dev>';
 
@@ -18,6 +20,7 @@ function config(overrides: Record<string, unknown> = {}) {
     REDIS_URL: redisUrl,
     OTP_HASH_SECRET: otpHashSecret,
     RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
+    SEARCH_CURSOR_HMAC_SECRET: searchCursorHmacSecret,
     RESEND_API_KEY: resendApiKey,
     RESEND_FROM_EMAIL: resendFromEmail,
     ...overrides,
@@ -33,6 +36,7 @@ describe('validateEnv', () => {
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
       RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
+      SEARCH_CURSOR_HMAC_SECRET: searchCursorHmacSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
       SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
@@ -47,6 +51,7 @@ describe('validateEnv', () => {
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
       RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
+      SEARCH_CURSOR_HMAC_SECRET: searchCursorHmacSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
       SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
@@ -63,6 +68,7 @@ describe('validateEnv', () => {
       REDIS_URL: redisUrl,
       OTP_HASH_SECRET: otpHashSecret,
       RATE_LIMIT_HASH_SECRET: rateLimitHashSecret,
+      SEARCH_CURSOR_HMAC_SECRET: searchCursorHmacSecret,
       RESEND_API_KEY: resendApiKey,
       RESEND_FROM_EMAIL: resendFromEmail,
       SESSION_TTL_SECONDS: SESSION_TTL_SECONDS_DEFAULT,
@@ -109,6 +115,7 @@ describe('validateEnv', () => {
         'REDIS_URL must be a redis or rediss URL',
         `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
         `RATE_LIMIT_HASH_SECRET must be at least ${RATE_LIMIT_HASH_SECRET_MIN_LENGTH} characters`,
+        `SEARCH_CURSOR_HMAC_SECRET must be at least ${ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
         'RESEND_API_KEY must be a non-empty Resend API key',
         'RESEND_FROM_EMAIL must be an email or "Name <email@example.com>"',
       ].join('\n'),
@@ -169,6 +176,18 @@ describe('validateEnv', () => {
       );
     },
   );
+
+  it.each([
+    '',
+    'short',
+    'x'.repeat(ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH - 1),
+  ])('rejects SEARCH_CURSOR_HMAC_SECRET value %j', (secret) => {
+    expect(() =>
+      validateEnv(config({ SEARCH_CURSOR_HMAC_SECRET: secret })),
+    ).toThrow(
+      `SEARCH_CURSOR_HMAC_SECRET must be at least ${ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
+    );
+  });
 
   it.each(['', 'not-a-key', 'rk_test'])(
     'rejects RESEND_API_KEY value %j',

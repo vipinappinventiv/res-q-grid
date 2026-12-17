@@ -11,19 +11,23 @@ import { OrganizationsController } from './organizations.controller';
 import {
   CREATE_ORGANIZATION_LOCATION_RATE_LIMIT,
   CREATE_ORGANIZATION_RATE_LIMIT,
+  SEARCH_ORGANIZATIONS_RATE_LIMIT,
 } from './organizations.rate-limit';
 
 describe('organization rate-limit policies', () => {
-  it('defines valid create organization and location policies', () => {
+  it('defines valid create organization, location, and search policies', () => {
     expect(() =>
       assertValidRateLimitOptions(CREATE_ORGANIZATION_RATE_LIMIT),
     ).not.toThrow();
     expect(() =>
       assertValidRateLimitOptions(CREATE_ORGANIZATION_LOCATION_RATE_LIMIT),
     ).not.toThrow();
+    expect(() =>
+      assertValidRateLimitOptions(SEARCH_ORGANIZATIONS_RATE_LIMIT),
+    ).not.toThrow();
   });
 
-  it('runs SessionAuthGuard before RateLimitGuard on protected mutations', () => {
+  it('runs SessionAuthGuard before RateLimitGuard on protected mutations and search', () => {
     const create = Object.getOwnPropertyDescriptor(
       OrganizationsController.prototype,
       'create',
@@ -31,6 +35,10 @@ describe('organization rate-limit policies', () => {
     const createLocation = Object.getOwnPropertyDescriptor(
       OrganizationsController.prototype,
       'createLocation',
+    )?.value as ((...args: never[]) => unknown) | undefined;
+    const search = Object.getOwnPropertyDescriptor(
+      OrganizationsController.prototype,
+      'search',
     )?.value as ((...args: never[]) => unknown) | undefined;
 
     expect(Reflect.getMetadata(GUARDS_METADATA, create)).toEqual([
@@ -41,6 +49,10 @@ describe('organization rate-limit policies', () => {
       SessionAuthGuard,
       RateLimitGuard,
     ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, search)).toEqual([
+      SessionAuthGuard,
+      RateLimitGuard,
+    ]);
 
     expect(Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, create)).toEqual(
       CREATE_ORGANIZATION_RATE_LIMIT,
@@ -48,6 +60,9 @@ describe('organization rate-limit policies', () => {
     expect(
       Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, createLocation),
     ).toEqual(CREATE_ORGANIZATION_LOCATION_RATE_LIMIT);
+    expect(Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, search)).toEqual(
+      SEARCH_ORGANIZATIONS_RATE_LIMIT,
+    );
   });
 
   it('does not rate-limit the organization types listing endpoint', () => {
@@ -138,6 +153,34 @@ describe('organization RateLimitGuard application', () => {
         identity: '203.0.113.50',
         limit: 20,
         windowSeconds: 3600,
+      },
+    ]);
+  });
+
+  it('uses authenticated user ID and IP for organization search policies', async () => {
+    reflector.getAllAndOverride.mockReturnValue(SEARCH_ORGANIZATIONS_RATE_LIMIT);
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          ip: '203.0.113.50',
+          auth: { userId: 'user-77' },
+        }),
+      ),
+    ).resolves.toBe(true);
+
+    expect(rateLimit.consume).toHaveBeenCalledWith([
+      {
+        name: 'search-organizations-user',
+        identity: 'user-77',
+        limit: 60,
+        windowSeconds: 900,
+      },
+      {
+        name: 'search-organizations-ip',
+        identity: '203.0.113.50',
+        limit: 120,
+        windowSeconds: 900,
       },
     ]);
   });

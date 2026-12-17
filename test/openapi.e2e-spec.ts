@@ -20,11 +20,13 @@ import {
   CREATE_ORGANIZATION_LOCATION_SUMMARY,
   CREATE_ORGANIZATION_SUMMARY,
   FORGOT_PASSWORD_SUMMARY,
+  ORGANIZATION_DETAIL_SUMMARY,
   ORGANIZATION_TYPES_SUMMARY,
   PROFILE_SUMMARY,
   REGISTER_SUMMARY,
   RESEND_OTP_SUMMARY,
   RESET_PASSWORD_SUMMARY,
+  SEARCH_ORGANIZATIONS_SUMMARY,
   VERIFY_OTP_SUMMARY,
   VERIFY_PASSWORD_RESET_OTP_SUMMARY,
 } from './../src/constants/messages.constants';
@@ -100,6 +102,20 @@ describe('OpenAPI (e2e)', () => {
         ),
       ).toBe(ORGANIZATION_TYPES_SUMMARY);
       expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/search`,
+          'get',
+        ),
+      ).toBe(SEARCH_ORGANIZATIONS_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}`,
+          'get',
+        ),
+      ).toBe(ORGANIZATION_DETAIL_SUMMARY);
+      expect(
         operationSummary(spec.text, `/${API_PREFIX}/organizations`, 'post'),
       ).toBe(CREATE_ORGANIZATION_SUMMARY);
       expect(
@@ -109,6 +125,16 @@ describe('OpenAPI (e2e)', () => {
           'post',
         ),
       ).toBe(CREATE_ORGANIZATION_LOCATION_SUMMARY);
+
+      const openApi = JSON.parse(spec.text) as {
+        components?: { securitySchemes?: Record<string, unknown> };
+      };
+      expect(openApi.components?.securitySchemes?.bearer).toEqual(
+        expect.objectContaining({
+          type: 'http',
+          scheme: 'bearer',
+        }),
+      );
 
       await request(app.getHttpServer())
         .get(`/${DOCS_PATH}`)
@@ -189,6 +215,10 @@ async function createApp(nodeEnv: NodeEnv): Promise<INestApplication<App>> {
 
         if (key === 'RATE_LIMIT_HASH_SECRET') {
           return 'test-only-rate-limit-hash-secret!!';
+        }
+
+        if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+          return 'test-only-search-cursor-hmac-secret!!';
         }
 
         if (key === 'RESEND_API_KEY') {

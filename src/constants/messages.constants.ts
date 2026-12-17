@@ -158,5 +158,29 @@ export const CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE =
 
 export const ORGANIZATION_NOT_FOUND_MESSAGE = 'Organization not found.';
 
+export const ORGANIZATION_DETAIL_SUMMARY =
+  'Get organization details and active locations for discovery or membership';
+
+export const ORGANIZATION_DETAIL_SUCCESS_MESSAGE =
+  'Organization details fetched successfully.';
+
 export const ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE =
   'You do not have permission to manage this organization location.';
+
+export const SEARCH_CURSOR_INVALID_MESSAGE =
+  'Invalid or expired search cursor.';
+
+export const SEARCH_COORDINATES_REQUIRED_MESSAGE =
+  'Coordinates are required for nearby organization search.';
+
+export const SEARCH_ORGANIZATIONS_SUMMARY =
+  'Search discoverable organizations by keyword, type, place, and nearby location';
+
+export const SEARCH_ORGANIZATIONS_SUCCESS_MESSAGE =
+  'Organizations search completed successfully.';
+
+export const SEARCH_LAT_LNG_PAIR_MESSAGE =
+  'Provide both lat and lng together, or omit both.';
+
+export const SEARCH_QUERY_OR_COORDINATES_MESSAGE =
+  'Provide a search query or coordinates.';
