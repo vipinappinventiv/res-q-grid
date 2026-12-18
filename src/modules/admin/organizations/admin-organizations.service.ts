@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, desc, eq, ilike, lt, or, type SQL } from 'drizzle-orm';
 import type { AppConfig } from '../../../config/env.validation';
@@ -6,6 +6,7 @@ import {
   ADMIN_ORGANIZATIONS_DEFAULT_PAGE_SIZE,
   ADMIN_ORGANIZATIONS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-organizations.constants';
+import { ORGANIZATION_NOT_FOUND_MESSAGE } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import { organizations } from '../../../database/schema';
 import type {
@@ -148,6 +149,23 @@ export class AdminOrganizationsService {
             : null,
       },
     };
+  }
+
+  async getOrganizationById(
+    organizationId: string,
+  ): Promise<AdminOrganizationListItem> {
+    const rows = await this.database.db
+      .select(adminOrganizationSelect)
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
+      .limit(1);
+
+    const row = rows[0];
+    if (row === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+
+    return toAdminOrganizationListItem(row);
   }
 }
 

@@ -275,8 +275,14 @@ export const ADMIN_USER_REACTIVATED_MESSAGE = 'User reactivated successfully.';
 export const ADMIN_ORGANIZATIONS_LIST_SUMMARY =
   'List platform organizations for Super Admin';
 
+export const ADMIN_ORGANIZATIONS_DETAIL_SUMMARY =
+  'Get platform organization details for Super Admin';
+
 export const ADMIN_ORGANIZATIONS_FETCHED_MESSAGE =
   'Organizations fetched successfully.';
+
+export const ADMIN_ORGANIZATIONS_DETAIL_FETCHED_MESSAGE =
+  'Organization details fetched successfully.';
 
 export const ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE =
   'Invalid or expired admin organizations cursor.';

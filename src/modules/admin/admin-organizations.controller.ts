@@ -1,7 +1,16 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -9,8 +18,11 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  ADMIN_ORGANIZATIONS_DETAIL_FETCHED_MESSAGE,
+  ADMIN_ORGANIZATIONS_DETAIL_SUMMARY,
   ADMIN_ORGANIZATIONS_FETCHED_MESSAGE,
   ADMIN_ORGANIZATIONS_LIST_SUMMARY,
+  ORGANIZATION_NOT_FOUND_MESSAGE,
   SESSION_UNAUTHORIZED_MESSAGE,
   SUPER_ADMIN_FORBIDDEN_MESSAGE,
 } from '../../constants/messages.constants';
@@ -19,6 +31,7 @@ import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { ListAdminOrganizationsQueryDto } from './dto/list-admin-organizations-query.dto';
 import {
   AdminOrganizationsService,
+  type AdminOrganizationListItem,
   type AdminOrganizationsListResult,
 } from './organizations/admin-organizations.service';
 
@@ -88,5 +101,66 @@ export class AdminOrganizationsController {
     @Query() query: ListAdminOrganizationsQueryDto,
   ): Promise<AdminOrganizationsListResult> {
     return this.adminOrganizations.listOrganizations(query);
+  }
+
+  @Get(':organizationId')
+  @UseGuards(SessionAuthGuard, SuperAdminGuard)
+  @ApiOperation({ summary: ADMIN_ORGANIZATIONS_DETAIL_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Platform organization details visible to Super Admin, regardless of status.',
+    schema: {
+      example: {
+        success: true,
+        message: ADMIN_ORGANIZATIONS_DETAIL_FETCHED_MESSAGE,
+        data: ADMIN_ORGANIZATION_EXAMPLE,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated caller is not a Super Admin.',
+    schema: {
+      example: {
+        success: false,
+        message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'No organization exists for the given organizationId.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ADMIN_ORGANIZATIONS_DETAIL_FETCHED_MESSAGE)
+  getOrganizationById(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ): Promise<AdminOrganizationListItem> {
+    return this.adminOrganizations.getOrganizationById(organizationId);
   }
 }

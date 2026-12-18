@@ -1,11 +1,14 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../../../config/env.validation';
 import {
   ADMIN_ORGANIZATIONS_DEFAULT_PAGE_SIZE,
   ADMIN_ORGANIZATIONS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-organizations.constants';
-import { ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
+import {
+  ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE,
+  ORGANIZATION_NOT_FOUND_MESSAGE,
+} from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import {
   encodeAdminOrganizationsCursor,
@@ -119,6 +122,66 @@ describe('AdminOrganizationsService', () => {
     await expect(
       service.listOrganizations({ status: 'SUSPENDED', cursor }),
     ).rejects.toThrow(ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE);
+  });
+
+  it.each([
+    ['PENDING_VERIFICATION', 'RESTAURANT', 'DONATE'],
+    ['ACTIVE', 'HOUSEHOLD', 'DONATE'],
+    ['ACTIVE', 'NGO', 'RECEIVE'],
+    ['REJECTED', 'RESTAURANT', 'DONATE'],
+    ['SUSPENDED', 'TRANSPORT_PROVIDER', 'TRANSPORT'],
+  ] as const)(
+    'returns a %s %s organization by id without sensitive fields',
+    async (status, type, capability) => {
+      const createdAt = new Date('2026-12-17T10:00:00.000Z');
+      const updatedAt = new Date('2026-12-17T11:00:00.000Z');
+      const organizationId = '22222222-2222-4222-8222-222222222222';
+      const { service } = buildService([
+        {
+          id: organizationId,
+          name: 'ABC Organization',
+          type,
+          capability,
+          status,
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: null,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt,
+          passwordHash: 'should-never-leak',
+        },
+      ]);
+
+      const result = await service.getOrganizationById(organizationId);
+
+      expect(result).toEqual({
+        id: organizationId,
+        name: 'ABC Organization',
+        type,
+        capability,
+        status,
+        registrationNumber: null,
+        createdByUserId: '11111111-1111-4111-8111-111111111111',
+        approvedAt: null,
+        approvedByUserId: null,
+        createdAt,
+        updatedAt,
+      });
+      expect(JSON.stringify(result)).not.toContain('passwordHash');
+      expect(JSON.stringify(result)).not.toContain('should-never-leak');
+    },
+  );
+
+  it('rejects a missing organization id with HTTP 404', async () => {
+    const { service } = buildService([]);
+
+    await expect(
+      service.getOrganizationById('22222222-2222-4222-8222-222222222299'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.getOrganizationById('22222222-2222-4222-8222-222222222299'),
+    ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
   });
 });
 

@@ -1,10 +1,13 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { inArray } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import type { AppConfig } from '../../../config/env.validation';
-import { ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
+import {
+  ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE,
+  ORGANIZATION_NOT_FOUND_MESSAGE,
+} from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
 import { organizations, users } from '../../../database/schema';
@@ -173,6 +176,59 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
       items: [],
       pagination: { limit: 20, hasMore: false, nextCursor: null },
     });
+  });
+
+  it('returns organization details for every seeded status', async () => {
+    const cases = [
+      {
+        id: IDS.restaurantPending,
+        status: 'PENDING_VERIFICATION' as const,
+        type: 'RESTAURANT' as const,
+      },
+      {
+        id: IDS.ngoActive,
+        status: 'ACTIVE' as const,
+        type: 'NGO' as const,
+      },
+      {
+        id: IDS.householdActive,
+        status: 'ACTIVE' as const,
+        type: 'HOUSEHOLD' as const,
+      },
+      {
+        id: IDS.transportSuspended,
+        status: 'SUSPENDED' as const,
+        type: 'TRANSPORT_PROVIDER' as const,
+      },
+      {
+        id: IDS.restaurantRejected,
+        status: 'REJECTED' as const,
+        type: 'RESTAURANT' as const,
+      },
+    ];
+
+    for (const expected of cases) {
+      const result = await service.getOrganizationById(expected.id);
+      expect(result).toEqual(
+        expect.objectContaining({
+          id: expected.id,
+          status: expected.status,
+          type: expected.type,
+          createdByUserId: IDS.creator,
+        }),
+      );
+      expect(JSON.stringify(result)).not.toContain('passwordHash');
+      expect(JSON.stringify(result)).not.toContain('hash-');
+    }
+  });
+
+  it('rejects a missing organization id with HTTP 404', async () => {
+    await expect(
+      service.getOrganizationById('0f222222-2222-4222-8222-222222222299'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.getOrganizationById('0f222222-2222-4222-8222-222222222299'),
+    ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
   });
 });
 
