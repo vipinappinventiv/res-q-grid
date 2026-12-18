@@ -1,10 +1,13 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { eq, inArray } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import type { AppConfig } from '../../../config/env.validation';
-import { ADMIN_USERS_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
+import {
+  ADMIN_USERS_CURSOR_INVALID_MESSAGE,
+  USER_NOT_FOUND_MESSAGE,
+} from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
 import { users } from '../../../database/schema';
@@ -211,6 +214,32 @@ describe('AdminUsersService PostgreSQL integration', () => {
       items: [],
       pagination: { limit: 20, hasMore: false, nextCursor: null },
     });
+  });
+
+  it('returns a single user by id without sensitive fields', async () => {
+    const user = await service.getUserById(IDS.activeAda);
+    expect(user).toEqual(
+      expect.objectContaining({
+        id: IDS.activeAda,
+        fullName: `${SEARCH_TOKEN} Ada Lovelace`,
+        email: `${SEARCH_TOKEN}.ada@example.com`,
+        phone: '+14155552001',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        profilePicUrl: null,
+      }),
+    );
+    expect(JSON.stringify(user)).not.toContain('passwordHash');
+    expect(JSON.stringify(user)).not.toContain('hash-');
+  });
+
+  it('rejects a missing user id with HTTP 404', async () => {
+    await expect(
+      service.getUserById('0e111111-1111-4111-8111-111111111199'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.getUserById('0e111111-1111-4111-8111-111111111199'),
+    ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
   });
 });
 

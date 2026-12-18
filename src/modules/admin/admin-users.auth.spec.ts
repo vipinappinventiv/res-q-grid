@@ -2,16 +2,24 @@ import {
   CanActivate,
   ExecutionContext,
   INestApplication,
+  NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { SUPER_ADMIN_FORBIDDEN_MESSAGE } from '../../constants/messages.constants';
+import {
+  SESSION_UNAUTHORIZED_MESSAGE,
+  SUPER_ADMIN_FORBIDDEN_MESSAGE,
+  USER_NOT_FOUND_MESSAGE,
+} from '../../constants/messages.constants';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { SessionAuthGuard } from '../auth/session-auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { AdminUsersController } from './admin-users.controller';
 import { AdminUsersService } from './users/admin-users.service';
+
+const USER_ID = '11111111-1111-4111-8111-111111111111';
 
 describe('AdminUsersController authorization', () => {
   let app: INestApplication;
@@ -19,6 +27,18 @@ describe('AdminUsersController authorization', () => {
   const listUsers = jest.fn().mockResolvedValue({
     items: [],
     pagination: { limit: 20, hasMore: false, nextCursor: null },
+  });
+  const getUserById = jest.fn().mockResolvedValue({
+    id: USER_ID,
+    fullName: 'Ada Lovelace',
+    email: 'ada@example.com',
+    phone: '+14155552671',
+    platformRole: 'USER',
+    status: 'ACTIVE',
+    otpVerifiedAt: null,
+    profilePicUrl: null,
+    createdAt: new Date('2026-12-17T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-17T10:00:00.000Z'),
   });
 
   beforeAll(async () => {
@@ -28,7 +48,7 @@ describe('AdminUsersController authorization', () => {
           auth?: AuthenticatedSessionContext;
         }>();
         if (authContext === undefined) {
-          return false;
+          throw new UnauthorizedException(SESSION_UNAUTHORIZED_MESSAGE);
         }
         request.auth = authContext;
         return true;
@@ -39,7 +59,7 @@ describe('AdminUsersController authorization', () => {
       controllers: [AdminUsersController],
       providers: [
         SuperAdminGuard,
-        { provide: AdminUsersService, useValue: { listUsers } },
+        { provide: AdminUsersService, useValue: { listUsers, getUserById } },
       ],
     })
       .overrideGuard(SessionAuthGuard)
@@ -56,6 +76,19 @@ describe('AdminUsersController authorization', () => {
 
   beforeEach(() => {
     listUsers.mockClear();
+    getUserById.mockClear();
+    getUserById.mockResolvedValue({
+      id: USER_ID,
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: null,
+      profilePicUrl: null,
+      createdAt: new Date('2026-12-17T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-17T10:00:00.000Z'),
+    });
     authContext = undefined;
   });
 
@@ -67,6 +100,18 @@ describe('AdminUsersController authorization', () => {
       .expect(200);
 
     expect(listUsers).toHaveBeenCalled();
+  });
+
+  it('rejects unauthenticated access to GET /admin/users with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .get('/admin/users')
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(listUsers).not.toHaveBeenCalled();
   });
 
   it('rejects a normal USER with HTTP 403', async () => {
@@ -81,6 +126,74 @@ describe('AdminUsersController authorization', () => {
       statusCode: 403,
     });
     expect(listUsers).not.toHaveBeenCalled();
+  });
+
+  it('allows SUPER_ADMIN to access GET /admin/users/:userId', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}`)
+      .expect(200);
+
+    expect(getUserById).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it('rejects unauthenticated access to GET /admin/users/:userId with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}`)
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(getUserById).not.toHaveBeenCalled();
+  });
+
+  it('rejects a normal USER on GET /admin/users/:userId with HTTP 403', async () => {
+    authContext = authFor('USER');
+
+    const response = await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}`)
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+      statusCode: 403,
+    });
+    expect(getUserById).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid userId UUID with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    const response = await request(app.getHttpServer() as App)
+      .get('/admin/users/not-a-uuid')
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+    });
+    expect(String((response.body as { message?: unknown }).message)).toMatch(
+      /uuid/i,
+    );
+    expect(getUserById).not.toHaveBeenCalled();
+  });
+
+  it('propagates HTTP 404 when the user is missing', async () => {
+    authContext = authFor('SUPER_ADMIN');
+    getUserById.mockRejectedValueOnce(
+      new NotFoundException(USER_NOT_FOUND_MESSAGE),
+    );
+
+    const response = await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}`)
+      .expect(404);
+
+    expect(response.body).toMatchObject({
+      message: USER_NOT_FOUND_MESSAGE,
+      statusCode: 404,
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, desc, eq, ilike, lt, or, type SQL } from 'drizzle-orm';
 import type { AppConfig } from '../../../config/env.validation';
@@ -6,6 +6,7 @@ import {
   ADMIN_USERS_DEFAULT_PAGE_SIZE,
   ADMIN_USERS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-users.constants';
+import { USER_NOT_FOUND_MESSAGE } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import { users } from '../../../database/schema';
 import type { AdminUserStatusFilter } from '../dto/list-admin-users-query.dto';
@@ -27,6 +28,20 @@ export interface AdminUserListItem {
   createdAt: Date;
   updatedAt: Date;
 }
+
+/** Safe column projection shared by list and get-by-id (no auth secrets). */
+const adminUserSelect = {
+  id: users.id,
+  fullName: users.fullName,
+  email: users.email,
+  phone: users.phone,
+  platformRole: users.platformRole,
+  status: users.status,
+  otpVerifiedAt: users.otpVerifiedAt,
+  profilePicUrl: users.profilePicUrl,
+  createdAt: users.createdAt,
+  updatedAt: users.updatedAt,
+} as const;
 
 export interface AdminUsersListResult {
   items: AdminUserListItem[];
@@ -94,18 +109,7 @@ export class AdminUsersService {
     }
 
     const rows = await this.database.db
-      .select({
-        id: users.id,
-        fullName: users.fullName,
-        email: users.email,
-        phone: users.phone,
-        platformRole: users.platformRole,
-        status: users.status,
-        otpVerifiedAt: users.otpVerifiedAt,
-        profilePicUrl: users.profilePicUrl,
-        createdAt: users.createdAt,
-        updatedAt: users.updatedAt,
-      })
+      .select(adminUserSelect)
       .from(users)
       .where(filters.length > 0 ? and(...filters) : undefined)
       .orderBy(desc(users.createdAt), desc(users.id))
@@ -116,18 +120,7 @@ export class AdminUsersService {
     const last = pageRows[pageRows.length - 1];
 
     return {
-      items: pageRows.map((row) => ({
-        id: row.id,
-        fullName: row.fullName,
-        email: row.email,
-        phone: row.phone,
-        platformRole: row.platformRole,
-        status: row.status,
-        otpVerifiedAt: row.otpVerifiedAt,
-        profilePicUrl: row.profilePicUrl,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      })),
+      items: pageRows.map(toAdminUserListItem),
       pagination: {
         limit,
         hasMore,
@@ -143,6 +136,47 @@ export class AdminUsersService {
       },
     };
   }
+
+  async getUserById(userId: string): Promise<AdminUserListItem> {
+    const rows = await this.database.db
+      .select(adminUserSelect)
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    const row = rows[0];
+    if (row === undefined) {
+      throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
+    }
+
+    return toAdminUserListItem(row);
+  }
+}
+
+function toAdminUserListItem(row: {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  platformRole: AdminUserListItem['platformRole'];
+  status: AdminUserListItem['status'];
+  otpVerifiedAt: Date | null;
+  profilePicUrl: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): AdminUserListItem {
+  return {
+    id: row.id,
+    fullName: row.fullName,
+    email: row.email,
+    phone: row.phone,
+    platformRole: row.platformRole,
+    status: row.status,
+    otpVerifiedAt: row.otpVerifiedAt,
+    profilePicUrl: row.profilePicUrl,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
 }
 
 function resolvePageSize(limit: number | undefined): number {

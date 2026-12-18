@@ -239,7 +239,13 @@ export const JOIN_REQUEST_CURSOR_INVALID_MESSAGE =
 
 export const ADMIN_USERS_LIST_SUMMARY = 'List platform users for Super Admin';
 
+export const ADMIN_USERS_DETAIL_SUMMARY =
+  'Get platform user details for Super Admin';
+
 export const ADMIN_USERS_FETCHED_MESSAGE = 'Users fetched successfully.';
+
+export const ADMIN_USERS_DETAIL_FETCHED_MESSAGE =
+  'User details fetched successfully.';
 
 export const ADMIN_USERS_CURSOR_INVALID_MESSAGE =
   'Invalid or expired admin users cursor.';

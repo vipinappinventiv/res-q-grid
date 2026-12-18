@@ -1,11 +1,14 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../../../config/env.validation';
 import {
   ADMIN_USERS_DEFAULT_PAGE_SIZE,
   ADMIN_USERS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-users.constants';
-import { ADMIN_USERS_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
+import {
+  ADMIN_USERS_CURSOR_INVALID_MESSAGE,
+  USER_NOT_FOUND_MESSAGE,
+} from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import {
   encodeAdminUsersCursor,
@@ -109,6 +112,56 @@ describe('AdminUsersService', () => {
     await expect(
       service.listUsers({ status: 'SUSPENDED', cursor }),
     ).rejects.toThrow(ADMIN_USERS_CURSOR_INVALID_MESSAGE);
+  });
+
+  it('returns a single user by id without sensitive fields', async () => {
+    const createdAt = new Date('2026-12-17T10:00:00.000Z');
+    const updatedAt = new Date('2026-12-17T11:00:00.000Z');
+    const { service } = buildService([
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: null,
+        profilePicUrl: null,
+        createdAt,
+        updatedAt,
+        passwordHash: 'should-never-leak',
+      },
+    ]);
+
+    const result = await service.getUserById(
+      '11111111-1111-4111-8111-111111111111',
+    );
+
+    expect(result).toEqual({
+      id: '11111111-1111-4111-8111-111111111111',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: null,
+      profilePicUrl: null,
+      createdAt,
+      updatedAt,
+    });
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('should-never-leak');
+  });
+
+  it('rejects a missing user id with HTTP 404', async () => {
+    const { service } = buildService([]);
+
+    await expect(
+      service.getUserById('11111111-1111-4111-8111-111111111199'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.getUserById('11111111-1111-4111-8111-111111111199'),
+    ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
   });
 });
 
