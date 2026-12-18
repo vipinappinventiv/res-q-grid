@@ -7,15 +7,19 @@ import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { assertValidRateLimitOptions } from '../../common/rate-limit/rate-limit.utils';
 import { SessionAuthGuard } from '../auth/session-auth.guard';
+import { OrganizationJoinRequestsController } from './organization-join-requests.controller';
 import { OrganizationsController } from './organizations.controller';
 import {
+  CANCEL_JOIN_REQUEST_RATE_LIMIT,
   CREATE_ORGANIZATION_LOCATION_RATE_LIMIT,
   CREATE_ORGANIZATION_RATE_LIMIT,
+  DECIDE_JOIN_REQUEST_RATE_LIMIT,
   SEARCH_ORGANIZATIONS_RATE_LIMIT,
+  SUBMIT_JOIN_REQUEST_RATE_LIMIT,
 } from './organizations.rate-limit';
 
 describe('organization rate-limit policies', () => {
-  it('defines valid create organization, location, and search policies', () => {
+  it('defines valid create organization, location, search, and join-request policies', () => {
     expect(() =>
       assertValidRateLimitOptions(CREATE_ORGANIZATION_RATE_LIMIT),
     ).not.toThrow();
@@ -24,6 +28,15 @@ describe('organization rate-limit policies', () => {
     ).not.toThrow();
     expect(() =>
       assertValidRateLimitOptions(SEARCH_ORGANIZATIONS_RATE_LIMIT),
+    ).not.toThrow();
+    expect(() =>
+      assertValidRateLimitOptions(SUBMIT_JOIN_REQUEST_RATE_LIMIT),
+    ).not.toThrow();
+    expect(() =>
+      assertValidRateLimitOptions(DECIDE_JOIN_REQUEST_RATE_LIMIT),
+    ).not.toThrow();
+    expect(() =>
+      assertValidRateLimitOptions(CANCEL_JOIN_REQUEST_RATE_LIMIT),
     ).not.toThrow();
   });
 
@@ -74,6 +87,44 @@ describe('organization rate-limit policies', () => {
     expect(
       Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, listTypes),
     ).toBeUndefined();
+  });
+
+  it('runs SessionAuthGuard before RateLimitGuard on join-request mutations', () => {
+    const submit = Object.getOwnPropertyDescriptor(
+      OrganizationJoinRequestsController.prototype,
+      'submit',
+    )?.value as ((...args: never[]) => unknown) | undefined;
+    const decide = Object.getOwnPropertyDescriptor(
+      OrganizationJoinRequestsController.prototype,
+      'decide',
+    )?.value as ((...args: never[]) => unknown) | undefined;
+    const cancel = Object.getOwnPropertyDescriptor(
+      OrganizationJoinRequestsController.prototype,
+      'cancel',
+    )?.value as ((...args: never[]) => unknown) | undefined;
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, submit)).toEqual([
+      SessionAuthGuard,
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, decide)).toEqual([
+      SessionAuthGuard,
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, cancel)).toEqual([
+      SessionAuthGuard,
+      RateLimitGuard,
+    ]);
+
+    expect(Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, submit)).toEqual(
+      SUBMIT_JOIN_REQUEST_RATE_LIMIT,
+    );
+    expect(Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, decide)).toEqual(
+      DECIDE_JOIN_REQUEST_RATE_LIMIT,
+    );
+    expect(Reflect.getMetadata(RATE_LIMIT_METADATA_KEY, cancel)).toEqual(
+      CANCEL_JOIN_REQUEST_RATE_LIMIT,
+    );
   });
 });
 
@@ -158,7 +209,9 @@ describe('organization RateLimitGuard application', () => {
   });
 
   it('uses authenticated user ID and IP for organization search policies', async () => {
-    reflector.getAllAndOverride.mockReturnValue(SEARCH_ORGANIZATIONS_RATE_LIMIT);
+    reflector.getAllAndOverride.mockReturnValue(
+      SEARCH_ORGANIZATIONS_RATE_LIMIT,
+    );
 
     await expect(
       guard.canActivate(

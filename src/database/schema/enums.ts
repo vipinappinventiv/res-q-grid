@@ -52,3 +52,8 @@ export const locationStatusEnum = pgEnum('location_status', [
   'ACTIVE',
   'INACTIVE',
 ]);
+
+export const organizationJoinRequestStatusEnum = pgEnum(
+  'organization_join_request_status',
+  ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
+);

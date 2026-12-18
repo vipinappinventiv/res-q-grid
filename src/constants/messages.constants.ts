@@ -184,3 +184,53 @@ export const SEARCH_LAT_LNG_PAIR_MESSAGE =
 
 export const SEARCH_QUERY_OR_COORDINATES_MESSAGE =
   'Provide a search query or coordinates.';
+
+export const JOIN_REQUEST_SUBMITTED_MESSAGE =
+  'Join request submitted successfully.';
+
+export const JOIN_REQUEST_SUBMIT_SUMMARY =
+  'Submit a request to join an organization';
+
+export const JOIN_REQUESTS_FETCHED_MESSAGE =
+  'Join requests fetched successfully.';
+
+export const JOIN_REQUESTS_LIST_INCOMING_SUMMARY =
+  'List join requests for an organization';
+
+export const JOIN_REQUESTS_LIST_MINE_SUMMARY =
+  'List the authenticated user join requests';
+
+export const JOIN_REQUEST_APPROVED_MESSAGE =
+  'Join request approved successfully.';
+
+export const JOIN_REQUEST_REJECTED_MESSAGE =
+  'Join request rejected successfully.';
+
+export const JOIN_REQUEST_DECIDE_SUMMARY =
+  'Approve or reject an organization join request';
+
+export const JOIN_REQUEST_CANCELLED_MESSAGE =
+  'Join request cancelled successfully.';
+
+export const JOIN_REQUEST_CANCEL_SUMMARY =
+  'Cancel your pending organization join request';
+
+export const JOIN_REQUEST_NOT_FOUND_MESSAGE = 'Join request not found.';
+
+export const JOIN_REQUEST_NOT_JOINABLE_MESSAGE =
+  'This organization is not available to join.';
+
+export const JOIN_REQUEST_ALREADY_MEMBER_MESSAGE =
+  'You are already an active member of this organization.';
+
+export const JOIN_REQUEST_DUPLICATE_PENDING_MESSAGE =
+  'A pending join request already exists for this organization.';
+
+export const JOIN_REQUEST_FORBIDDEN_MESSAGE =
+  'You do not have permission to manage join requests for this organization.';
+
+export const JOIN_REQUEST_STATE_CONFLICT_MESSAGE =
+  'This join request can no longer be updated.';
+
+export const JOIN_REQUEST_CURSOR_INVALID_MESSAGE =
+  'Invalid or expired join request cursor.';

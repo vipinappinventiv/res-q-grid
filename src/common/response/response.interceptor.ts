@@ -14,8 +14,21 @@ export { DEFAULT_SUCCESS_MESSAGE };
 
 export const RESPONSE_MESSAGE = 'response_message';
 
+/** Express `res.locals` key for a per-request success message override. */
+export const RESPONSE_MESSAGE_LOCALS_KEY = 'responseMessage';
+
 export const ResponseMessage = (message: string) =>
   SetMetadata(RESPONSE_MESSAGE, message);
+
+export function setResponseMessage(
+  response: { locals?: Record<string, unknown> },
+  message: string,
+): void {
+  if (response.locals === undefined) {
+    response.locals = {};
+  }
+  response.locals[RESPONSE_MESSAGE_LOCALS_KEY] = message;
+}
 
 export interface SuccessResponse<T> {
   success: true;
@@ -35,6 +48,7 @@ export class ResponseInterceptor implements NestInterceptor {
 
     const response = context.switchToHttp().getResponse<{
       headersSent: boolean;
+      locals?: Record<string, unknown>;
     }>();
 
     //kisi route ne manually response send kar diya ho.
@@ -43,10 +57,12 @@ export class ResponseInterceptor implements NestInterceptor {
     }
 
     const message =
+      readLocalsResponseMessage(response.locals) ??
       this.reflector.getAllAndOverride<string>(RESPONSE_MESSAGE, [
         context.getHandler(),
         context.getClass(),
-      ]) ?? DEFAULT_SUCCESS_MESSAGE;
+      ]) ??
+      DEFAULT_SUCCESS_MESSAGE;
 
     //next.handle() controller execution ka Observable deta hai,
     // aur return us Observable ko interceptor ke caller (NestJS pipeline) tak pahunchata hai.
@@ -57,12 +73,22 @@ export class ResponseInterceptor implements NestInterceptor {
           return data;
         }
 
+        const resolvedMessage =
+          readLocalsResponseMessage(response.locals) ?? message;
+
         return {
           success: true,
-          message,
+          message: resolvedMessage,
           data: data ?? null,
         };
       }),
     );
   }
+}
+
+function readLocalsResponseMessage(
+  locals: Record<string, unknown> | undefined,
+): string | undefined {
+  const value = locals?.[RESPONSE_MESSAGE_LOCALS_KEY];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }

@@ -20,6 +20,11 @@ import {
   CREATE_ORGANIZATION_LOCATION_SUMMARY,
   CREATE_ORGANIZATION_SUMMARY,
   FORGOT_PASSWORD_SUMMARY,
+  JOIN_REQUEST_CANCEL_SUMMARY,
+  JOIN_REQUEST_DECIDE_SUMMARY,
+  JOIN_REQUEST_SUBMIT_SUMMARY,
+  JOIN_REQUESTS_LIST_INCOMING_SUMMARY,
+  JOIN_REQUESTS_LIST_MINE_SUMMARY,
   ORGANIZATION_DETAIL_SUMMARY,
   ORGANIZATION_TYPES_SUMMARY,
   PROFILE_SUMMARY,
@@ -125,6 +130,41 @@ describe('OpenAPI (e2e)', () => {
           'post',
         ),
       ).toBe(CREATE_ORGANIZATION_LOCATION_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/join-requests`,
+          'post',
+        ),
+      ).toBe(JOIN_REQUEST_SUBMIT_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/join-requests`,
+          'get',
+        ),
+      ).toBe(JOIN_REQUESTS_LIST_INCOMING_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/join-requests/{requestId}/decide`,
+          'post',
+        ),
+      ).toBe(JOIN_REQUEST_DECIDE_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/join-requests/{requestId}/cancel`,
+          'post',
+        ),
+      ).toBe(JOIN_REQUEST_CANCEL_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/auth/organization-join-requests`,
+          'get',
+        ),
+      ).toBe(JOIN_REQUESTS_LIST_MINE_SUMMARY);
 
       const openApi = JSON.parse(spec.text) as {
         components?: { securitySchemes?: Record<string, unknown> };

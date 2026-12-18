@@ -60,3 +60,57 @@ export const SEARCH_ORGANIZATIONS_RATE_LIMIT: RateLimitOptions = {
     },
   ],
 };
+
+/** Rate-limit policies for POST /organizations/:organizationId/join-requests. */
+export const SUBMIT_JOIN_REQUEST_RATE_LIMIT: RateLimitOptions = {
+  policies: [
+    {
+      name: 'submit-join-request-user',
+      source: { type: RateLimitSourceType.AUTH_USER },
+      limit: 20,
+      windowSeconds: RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+    },
+    {
+      name: 'submit-join-request-ip',
+      source: { type: RateLimitSourceType.IP },
+      limit: 40,
+      windowSeconds: RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+    },
+  ],
+};
+
+/** Rate-limit policies for POST .../join-requests/:requestId/decide. */
+export const DECIDE_JOIN_REQUEST_RATE_LIMIT: RateLimitOptions = {
+  policies: [
+    {
+      name: 'decide-join-request-user',
+      source: { type: RateLimitSourceType.AUTH_USER },
+      limit: 60,
+      windowSeconds: RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+    },
+    {
+      name: 'decide-join-request-ip',
+      source: { type: RateLimitSourceType.IP },
+      limit: 120,
+      windowSeconds: RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+    },
+  ],
+};
+
+/** Rate-limit policies for POST .../join-requests/:requestId/cancel. */
+export const CANCEL_JOIN_REQUEST_RATE_LIMIT: RateLimitOptions = {
+  policies: [
+    {
+      name: 'cancel-join-request-user',
+      source: { type: RateLimitSourceType.AUTH_USER },
+      limit: 30,
+      windowSeconds: RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+    },
+    {
+      name: 'cancel-join-request-ip',
+      source: { type: RateLimitSourceType.IP },
+      limit: 60,
+      windowSeconds: RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+    },
+  ],
+};

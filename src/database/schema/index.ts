@@ -18,3 +18,4 @@ export * from './organizations';
 export * from './memberships';
 export * from './sessions';
 export * from './organization-locations';
+export * from './organization-join-requests';
