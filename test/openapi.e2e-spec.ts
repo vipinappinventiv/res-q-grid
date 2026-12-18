@@ -36,6 +36,8 @@ import {
   JOIN_REQUESTS_LIST_INCOMING_SUMMARY,
   JOIN_REQUESTS_LIST_MINE_SUMMARY,
   ORGANIZATION_DETAIL_SUMMARY,
+  ORGANIZATION_MEMBER_DETAIL_SUMMARY,
+  ORGANIZATION_MEMBERS_LIST_SUMMARY,
   ORGANIZATION_TYPES_SUMMARY,
   PROFILE_SUMMARY,
   REGISTER_SUMMARY,
@@ -140,6 +142,20 @@ describe('OpenAPI (e2e)', () => {
           'post',
         ),
       ).toBe(CREATE_ORGANIZATION_LOCATION_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/members`,
+          'get',
+        ),
+      ).toBe(ORGANIZATION_MEMBERS_LIST_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/members/{membershipId}`,
+          'get',
+        ),
+      ).toBe(ORGANIZATION_MEMBER_DETAIL_SUMMARY);
       expect(
         operationSummary(
           spec.text,

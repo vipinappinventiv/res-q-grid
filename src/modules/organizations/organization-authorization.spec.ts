@@ -60,6 +60,26 @@ describe('organization-authorization', () => {
     });
   });
 
+  describe('canPerformOrganizationAction LIST_MEMBER_HISTORY', () => {
+    it.each(['OWNER', 'ADMIN'] as const)('allows %s', (role) => {
+      expect(
+        canPerformOrganizationAction(
+          role,
+          ORGANIZATION_ACTIONS.LIST_MEMBER_HISTORY,
+        ),
+      ).toBe(true);
+    });
+
+    it.each(['MANAGER', 'OPERATOR', 'MEMBER'] as const)('denies %s', (role) => {
+      expect(
+        canPerformOrganizationAction(
+          role,
+          ORGANIZATION_ACTIONS.LIST_MEMBER_HISTORY,
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe('canAssignMembershipRole', () => {
     it.each([...JOIN_REQUEST_ASSIGNABLE_ROLES])(
       'allows OWNER to assign %s',

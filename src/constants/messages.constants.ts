@@ -243,6 +243,24 @@ export const JOIN_REQUEST_STATE_CONFLICT_MESSAGE =
 export const JOIN_REQUEST_CURSOR_INVALID_MESSAGE =
   'Invalid or expired join request cursor.';
 
+export const ORGANIZATION_MEMBERS_LIST_SUMMARY =
+  'List memberships for an organization';
+
+export const ORGANIZATION_MEMBERS_FETCHED_MESSAGE =
+  'Organization members fetched successfully.';
+
+export const ORGANIZATION_MEMBER_DETAIL_SUMMARY =
+  'Get a membership for an organization';
+
+export const ORGANIZATION_MEMBER_DETAIL_FETCHED_MESSAGE =
+  'Organization member fetched successfully.';
+
+export const ORGANIZATION_MEMBERS_HISTORY_FORBIDDEN_MESSAGE =
+  'You do not have permission to view membership history for this organization.';
+
+export const ORGANIZATION_MEMBERS_CURSOR_INVALID_MESSAGE =
+  'Invalid or expired organization members cursor.';
+
 export const ADMIN_USERS_LIST_SUMMARY = 'List platform users for Super Admin';
 
 export const ADMIN_USERS_DETAIL_SUMMARY =
