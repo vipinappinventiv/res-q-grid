@@ -11,6 +11,7 @@ import {
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
 import { memberships, organizations, users } from '../../../database/schema';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import type { AuthenticatedSessionContext } from '../../auth/session-auth.types';
 import { OrganizationMembersService } from './organization-members.service';
 
@@ -74,7 +75,11 @@ describe('OrganizationMembersService PostgreSQL integration', () => {
       },
     } as unknown as ConfigService<AppConfig, true>;
 
-    service = new OrganizationMembersService(database, config);
+    service = new OrganizationMembersService(
+      database,
+      config,
+      new AuditLogsService(),
+    );
 
     await cleanupMembersIntegrationData(db);
     await seedMembersIntegrationData(db);

@@ -34,9 +34,12 @@ import {
   CREATE_ORGANIZATION_SUMMARY,
   ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
   ORGANIZATION_DETAIL_SUMMARY,
+  ORGANIZATION_LEAVE_SUMMARY,
+  ORGANIZATION_LEFT_MESSAGE,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
   ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
+  ORGANIZATION_OWNER_LEAVE_CONFLICT_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   ORGANIZATION_TYPES_SUMMARY,
   RATE_LIMIT_EXCEEDED_MESSAGE,
@@ -61,6 +64,10 @@ import {
   SEARCH_ORGANIZATIONS_RATE_LIMIT,
 } from './organizations.rate-limit';
 import {
+  OrganizationMembersService,
+  type OrganizationMemberItem,
+} from './members/organization-members.service';
+import {
   OrganizationsService,
   type CreateOrganizationLocationResult,
   type CreateOrganizationResult,
@@ -78,6 +85,7 @@ export class OrganizationsController {
   constructor(
     private readonly organizations: OrganizationsService,
     private readonly organizationSearch: OrganizationSearchService,
+    private readonly organizationMembers: OrganizationMembersService,
   ) {}
 
   @Get('types')
@@ -411,6 +419,80 @@ export class OrganizationsController {
     @Body() body: CreateOrganizationDto,
   ): Promise<CreateOrganizationResult> {
     return this.organizations.create(auth, body);
+  }
+
+  @Post(':organizationId/leave')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({ summary: ORGANIZATION_LEAVE_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Caller left the organization. OWNER cannot leave. Membership history is preserved.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_LEFT_MESSAGE,
+        data: {
+          membershipId: '33333333-3333-4333-8333-333333333333',
+          userId: '11111111-1111-4111-8111-111111111111',
+          fullName: 'Ada Lovelace',
+          role: 'MEMBER',
+          status: 'INACTIVE',
+          startedAt: '2026-12-01T10:00:00.000Z',
+          endedAt: '2026-12-18T10:00:00.000Z',
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-18T10:00:00.000Z',
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description: 'OWNER cannot leave the organization.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_OWNER_LEAVE_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: VALIDATION_FAILED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'Caller has no ACTIVE membership in this organization.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_LEFT_MESSAGE)
+  leaveOrganization(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ): Promise<OrganizationMemberItem> {
+    return this.organizationMembers.leave(auth, organizationId);
   }
 
   @Post(':organizationId/locations')

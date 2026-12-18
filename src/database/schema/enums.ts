@@ -67,10 +67,14 @@ export const auditActionEnum = pgEnum('audit_action', [
   'ORGANIZATION_REACTIVATED',
   'JOIN_REQUEST_APPROVED',
   'JOIN_REQUEST_REJECTED',
+  'MEMBERSHIP_ROLE_CHANGED',
+  'MEMBERSHIP_REMOVED',
+  'MEMBERSHIP_LEFT',
 ]);
 
 export const auditResourceTypeEnum = pgEnum('audit_resource_type', [
   'USER',
   'ORGANIZATION',
   'ORGANIZATION_JOIN_REQUEST',
+  'MEMBERSHIP',
 ]);

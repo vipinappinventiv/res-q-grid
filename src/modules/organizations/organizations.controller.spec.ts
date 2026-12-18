@@ -2,6 +2,7 @@ import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { GetOrganizationDetailQueryDto } from './dto/get-organization-detail-query.dto';
 import { SearchOrganizationsDto } from './dto/search-organizations.dto';
 import { OrganizationsController } from './organizations.controller';
+import type { OrganizationMembersService } from './members/organization-members.service';
 import type { OrganizationsService } from './organizations.service';
 import type { OrganizationSearchService } from './search/organization-search.service';
 
@@ -26,6 +27,7 @@ describe('OrganizationsController', () => {
     getDetail: jest.Mock;
   };
   let organizationSearch: { searchForApi: jest.Mock };
+  let organizationMembers: { leave: jest.Mock };
   let controller: OrganizationsController;
 
   beforeEach(() => {
@@ -51,14 +53,17 @@ describe('OrganizationsController', () => {
         pagination: { limit: 20, hasMore: false, nextCursor: null },
       }),
     };
+    organizationMembers = {
+      leave: jest.fn(),
+    };
     controller = new OrganizationsController(
       organizations as unknown as OrganizationsService,
       organizationSearch as unknown as OrganizationSearchService,
+      organizationMembers as unknown as OrganizationMembersService,
     );
   });
 
   describe('search', () => {
-
     it('passes authenticated viewer ID and query fields to the search service', async () => {
       const query = Object.assign(new SearchOrganizationsDto(), {
         q: 'NGO Delhi',
@@ -129,6 +134,20 @@ describe('OrganizationsController', () => {
         auth,
         '0a222222-2222-4222-8222-222222222222',
         undefined,
+      );
+    });
+  });
+
+  describe('leaveOrganization', () => {
+    it('passes auth and organizationId to the members service', async () => {
+      await controller.leaveOrganization(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+      );
+
+      expect(organizationMembers.leave).toHaveBeenCalledWith(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
       );
     });
   });

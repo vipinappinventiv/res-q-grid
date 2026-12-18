@@ -1,14 +1,20 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -18,17 +24,26 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  ORGANIZATION_LAST_OWNER_CONFLICT_MESSAGE,
   ORGANIZATION_MEMBER_DETAIL_FETCHED_MESSAGE,
   ORGANIZATION_MEMBER_DETAIL_SUMMARY,
+  ORGANIZATION_MEMBER_REMOVED_MESSAGE,
+  ORGANIZATION_MEMBER_REMOVE_SUMMARY,
+  ORGANIZATION_MEMBER_ROLE_UPDATED_MESSAGE,
+  ORGANIZATION_MEMBER_ROLE_UPDATE_SUMMARY,
+  ORGANIZATION_MEMBER_SELF_REMOVE_FORBIDDEN_MESSAGE,
   ORGANIZATION_MEMBERS_FETCHED_MESSAGE,
   ORGANIZATION_MEMBERS_HISTORY_FORBIDDEN_MESSAGE,
   ORGANIZATION_MEMBERS_LIST_SUMMARY,
+  ORGANIZATION_MEMBERS_MANAGE_FORBIDDEN_MESSAGE,
+  ORGANIZATION_MEMBERS_STATUS_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   SESSION_UNAUTHORIZED_MESSAGE,
 } from '../../constants/messages.constants';
 import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { ListOrganizationMembersQueryDto } from './dto/list-organization-members-query.dto';
+import { UpdateOrganizationMemberRoleDto } from './dto/update-organization-member-role.dto';
 import {
   OrganizationMembersService,
   type OrganizationMemberItem,
@@ -192,5 +207,166 @@ export class OrganizationMembersController {
     @Param('membershipId', ParseUUIDPipe) membershipId: string,
   ): Promise<OrganizationMemberItem> {
     return this.members.getMemberById(auth, organizationId, membershipId);
+  }
+
+  @Patch(':membershipId/role')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  @ApiOperation({ summary: ORGANIZATION_MEMBER_ROLE_UPDATE_SUMMARY })
+  @ApiOkResponse({
+    description: 'Membership role updated. OWNER cannot be assigned.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_MEMBER_ROLE_UPDATED_MESSAGE,
+        data: MEMBER_PRIVILEGED_EXAMPLE,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Caller cannot change this role, attempted self-role change, or ADMIN targeted an OWNER.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_MEMBERS_MANAGE_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization is not ACTIVE, or the last ACTIVE OWNER would be demoted.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LAST_OWNER_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid UUID or role body.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Caller is not an ACTIVE member, or the membership is missing, inactive, or in another organization.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_MEMBER_ROLE_UPDATED_MESSAGE)
+  changeMemberRole(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('membershipId', ParseUUIDPipe) membershipId: string,
+    @Body() body: UpdateOrganizationMemberRoleDto,
+  ): Promise<OrganizationMemberItem> {
+    return this.members.changeMemberRole(
+      auth,
+      organizationId,
+      membershipId,
+      body.role,
+    );
+  }
+
+  @Delete(':membershipId')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  @ApiOperation({ summary: ORGANIZATION_MEMBER_REMOVE_SUMMARY })
+  @ApiOkResponse({
+    description: 'Membership soft-ended. History is preserved.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_MEMBER_REMOVED_MESSAGE,
+        data: {
+          ...MEMBER_PRIVILEGED_EXAMPLE,
+          status: 'INACTIVE',
+          endedAt: '2026-12-18T10:00:00.000Z',
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Caller cannot remove this member, or attempted self-removal.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_MEMBER_SELF_REMOVE_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization is not ACTIVE, or the last ACTIVE OWNER would be removed.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_MEMBERS_STATUS_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId or membershipId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Caller is not an ACTIVE member, or the membership is missing, inactive, or in another organization.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_MEMBER_REMOVED_MESSAGE)
+  removeMember(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('membershipId', ParseUUIDPipe) membershipId: string,
+  ): Promise<OrganizationMemberItem> {
+    return this.members.removeMember(auth, organizationId, membershipId);
   }
 }

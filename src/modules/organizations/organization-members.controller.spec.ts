@@ -1,5 +1,6 @@
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { ListOrganizationMembersQueryDto } from './dto/list-organization-members-query.dto';
+import { UpdateOrganizationMemberRoleDto } from './dto/update-organization-member-role.dto';
 import type { OrganizationMembersService } from './members/organization-members.service';
 import { OrganizationMembersController } from './organization-members.controller';
 
@@ -21,6 +22,8 @@ describe('OrganizationMembersController', () => {
   let members: {
     listMembers: jest.Mock;
     getMemberById: jest.Mock;
+    changeMemberRole: jest.Mock;
+    removeMember: jest.Mock;
   };
   let controller: OrganizationMembersController;
 
@@ -41,6 +44,8 @@ describe('OrganizationMembersController', () => {
         createdAt: new Date(),
         updatedAt: new Date(),
       }),
+      changeMemberRole: jest.fn(),
+      removeMember: jest.fn(),
     };
     controller = new OrganizationMembersController(
       members as unknown as OrganizationMembersService,
@@ -70,6 +75,36 @@ describe('OrganizationMembersController', () => {
     await controller.getMemberById(auth, organizationId, membershipId);
 
     expect(members.getMemberById).toHaveBeenCalledWith(
+      auth,
+      organizationId,
+      membershipId,
+    );
+  });
+
+  it('changes a member role with auth and body role', async () => {
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+    const membershipId = '33333333-3333-4333-8333-333333333333';
+    const body = Object.assign(new UpdateOrganizationMemberRoleDto(), {
+      role: 'MANAGER',
+    });
+
+    await controller.changeMemberRole(auth, organizationId, membershipId, body);
+
+    expect(members.changeMemberRole).toHaveBeenCalledWith(
+      auth,
+      organizationId,
+      membershipId,
+      'MANAGER',
+    );
+  });
+
+  it('removes a member with auth', async () => {
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+    const membershipId = '33333333-3333-4333-8333-333333333333';
+
+    await controller.removeMember(auth, organizationId, membershipId);
+
+    expect(members.removeMember).toHaveBeenCalledWith(
       auth,
       organizationId,
       membershipId,

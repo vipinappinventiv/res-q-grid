@@ -30,6 +30,8 @@ export const ORGANIZATION_ACTIONS = {
   MANAGE_JOIN_REQUESTS: 'MANAGE_JOIN_REQUESTS',
   /** View inactive membership history and member contact fields. */
   LIST_MEMBER_HISTORY: 'LIST_MEMBER_HISTORY',
+  CHANGE_MEMBER_ROLE: 'CHANGE_MEMBER_ROLE',
+  REMOVE_MEMBER: 'REMOVE_MEMBER',
 } as const;
 
 export type OrganizationAction =
@@ -47,6 +49,27 @@ const JOIN_REQUEST_MANAGE_ROLES: ReadonlySet<OrganizationMembershipRole> =
 
 const LIST_MEMBER_HISTORY_ROLES: ReadonlySet<OrganizationMembershipRole> =
   new Set(['OWNER', 'ADMIN']);
+
+const MEMBER_MANAGE_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set([
+  'OWNER',
+  'ADMIN',
+]);
+
+/** Roles an ADMIN may remove. OWNER cannot be removed by ADMIN. */
+const ADMIN_REMOVABLE_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set([
+  'MANAGER',
+  'OPERATOR',
+  'MEMBER',
+]);
+
+/** Roles an OWNER may remove, including another OWNER (last-OWNER is separate). */
+const OWNER_REMOVABLE_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set([
+  'OWNER',
+  'ADMIN',
+  'MANAGER',
+  'OPERATOR',
+  'MEMBER',
+]);
 
 const OWNER_ASSIGNABLE_ROLES: ReadonlySet<JoinRequestAssignableRole> = new Set([
   'ADMIN',
@@ -68,6 +91,8 @@ const ACTION_ALLOWED_ROLES: Record<
   CREATE_LOCATION: LOCATION_CREATE_ROLES,
   MANAGE_JOIN_REQUESTS: JOIN_REQUEST_MANAGE_ROLES,
   LIST_MEMBER_HISTORY: LIST_MEMBER_HISTORY_ROLES,
+  CHANGE_MEMBER_ROLE: MEMBER_MANAGE_ROLES,
+  REMOVE_MEMBER: MEMBER_MANAGE_ROLES,
 };
 
 export function isOrganizationMembershipRole(
@@ -111,6 +136,29 @@ export function canAssignMembershipRole(
   }
   if (approverRole === 'ADMIN') {
     return ADMIN_ASSIGNABLE_ROLES.has(target);
+  }
+  return false;
+}
+
+/**
+ * Whether `actorRole` may remove a member whose current role is `targetRole`.
+ * Last-OWNER protection is enforced separately inside the mutation transaction.
+ */
+export function canRemoveMembershipRole(
+  actorRole: string,
+  targetRole: string,
+): boolean {
+  if (
+    !isOrganizationMembershipRole(actorRole) ||
+    !isOrganizationMembershipRole(targetRole)
+  ) {
+    return false;
+  }
+  if (actorRole === 'OWNER') {
+    return OWNER_REMOVABLE_ROLES.has(targetRole);
+  }
+  if (actorRole === 'ADMIN') {
+    return ADMIN_REMOVABLE_ROLES.has(targetRole);
   }
   return false;
 }

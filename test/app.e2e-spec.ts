@@ -41,7 +41,10 @@ import {
   CREATE_ORGANIZATION_SUCCESS_MESSAGE,
   FORGOT_PASSWORD_SUCCESS_MESSAGE,
   ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
+  ORGANIZATION_LEFT_MESSAGE,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_MEMBER_REMOVED_MESSAGE,
+  ORGANIZATION_MEMBER_ROLE_UPDATED_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   PROFILE_SUCCESS_MESSAGE,
@@ -68,6 +71,7 @@ import {
 import type { AuthenticatedSessionContext } from './../src/modules/auth/session-auth.types';
 import { HealthService } from './../src/modules/health/health.service';
 import type { HealthReport } from './../src/modules/health/health.types';
+import { OrganizationMembersService } from './../src/modules/organizations/members/organization-members.service';
 import { OrganizationsService } from './../src/modules/organizations/organizations.service';
 import { OrganizationSearchService } from './../src/modules/organizations/search/organization-search.service';
 import { RateLimitService } from './../src/common/rate-limit/rate-limit.service';
@@ -2664,6 +2668,198 @@ describe('GET /api/v1/organizations/:organizationId (e2e)', () => {
 
     return request(app.getHttpServer())
       .get(detailPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(404)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(ORGANIZATION_NOT_FOUND_MESSAGE);
+      });
+  });
+});
+
+describe('Organization membership mutations (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+  let leaveMock: jest.Mock;
+  let removeMemberMock: jest.Mock;
+  let changeMemberRoleMock: jest.Mock;
+
+  const organizationId = '22222222-2222-4222-8222-222222222222';
+  const membershipId = '33333333-3333-4333-8333-333333333333';
+  const leavePath = `/${API_PREFIX}/organizations/${organizationId}/leave`;
+  const removePath = `/${API_PREFIX}/organizations/${organizationId}/members/${membershipId}`;
+  const rolePath = `/${API_PREFIX}/organizations/${organizationId}/members/${membershipId}/role`;
+  const token = 'opaque-session-token-membership-mutations';
+
+  const inactiveMember = {
+    membershipId,
+    userId: 'user-1',
+    fullName: 'Ada Lovelace',
+    role: 'MEMBER',
+    status: 'INACTIVE',
+    startedAt: new Date('2026-12-01T10:00:00.000Z'),
+    endedAt: new Date('2026-12-18T10:00:00.000Z'),
+    createdAt: new Date('2026-12-01T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+  };
+
+  beforeEach(async () => {
+    store = [];
+    leaveMock = jest.fn();
+    removeMemberMock = jest.fn();
+    changeMemberRoleMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .overrideProvider(OrganizationMembersService)
+      .useValue({
+        leave: leaveMock,
+        removeMember: removeMemberMock,
+        changeMemberRole: changeMemberRoleMock,
+        listMembers: jest.fn(),
+        getMemberById: jest.fn(),
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-membership-mutations',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  it('returns 401 for leave, remove, and role change without a token', async () => {
+    await request(app.getHttpServer()).post(leavePath).expect(401);
+    await request(app.getHttpServer()).delete(removePath).expect(401);
+    await request(app.getHttpServer())
+      .patch(rolePath)
+      .send({ role: 'MANAGER' })
+      .expect(401);
+    expect(leaveMock).not.toHaveBeenCalled();
+    expect(removeMemberMock).not.toHaveBeenCalled();
+    expect(changeMemberRoleMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves an organization for a valid session', () => {
+    pushSession();
+    leaveMock.mockResolvedValueOnce(inactiveMember);
+
+    return request(app.getHttpServer())
+      .post(leavePath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toEqual({
+          success: true,
+          message: ORGANIZATION_LEFT_MESSAGE,
+          data: {
+            ...inactiveMember,
+            startedAt: inactiveMember.startedAt.toISOString(),
+            endedAt: inactiveMember.endedAt.toISOString(),
+            createdAt: inactiveMember.createdAt.toISOString(),
+            updatedAt: inactiveMember.updatedAt.toISOString(),
+          },
+        });
+        expect(leaveMock).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: 'user-1' }) as unknown,
+          organizationId,
+        );
+      });
+  });
+
+  it('removes a member for a valid session', () => {
+    pushSession();
+    removeMemberMock.mockResolvedValueOnce(inactiveMember);
+
+    return request(app.getHttpServer())
+      .delete(removePath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(ORGANIZATION_MEMBER_REMOVED_MESSAGE);
+        expect(removeMemberMock).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: 'user-1' }) as unknown,
+          organizationId,
+          membershipId,
+        );
+      });
+  });
+
+  it('changes a member role for a valid session', () => {
+    pushSession();
+    changeMemberRoleMock.mockResolvedValueOnce({
+      ...inactiveMember,
+      role: 'MANAGER',
+      status: 'ACTIVE',
+      endedAt: null,
+    });
+
+    return request(app.getHttpServer())
+      .patch(rolePath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'MANAGER' })
+      .expect(200)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(
+          ORGANIZATION_MEMBER_ROLE_UPDATED_MESSAGE,
+        );
+        expect(changeMemberRoleMock).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: 'user-1' }) as unknown,
+          organizationId,
+          membershipId,
+          'MANAGER',
+        );
+      });
+  });
+
+  it('rejects OWNER and extra properties in the role body', async () => {
+    pushSession();
+
+    await request(app.getHttpServer())
+      .patch(rolePath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'OWNER' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(rolePath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'MANAGER', extra: true })
+      .expect(400);
+    expect(changeMemberRoleMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when leave cannot find an ACTIVE membership', () => {
+    pushSession();
+    leaveMock.mockRejectedValueOnce(
+      new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE),
+    );
+
+    return request(app.getHttpServer())
+      .post(leavePath)
       .set('Authorization', `Bearer ${token}`)
       .expect(404)
       .expect((response: { body: { message: string } }) => {

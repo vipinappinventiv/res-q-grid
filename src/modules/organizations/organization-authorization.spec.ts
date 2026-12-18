@@ -4,6 +4,7 @@ import {
   JOIN_REQUEST_ASSIGNABLE_ROLES,
   canAssignMembershipRole,
   canPerformOrganizationAction,
+  canRemoveMembershipRole,
   isOrganizationMembershipRole,
 } from './organization-authorization';
 
@@ -78,6 +79,60 @@ describe('organization-authorization', () => {
         ),
       ).toBe(false);
     });
+  });
+
+  describe('canPerformOrganizationAction CHANGE_MEMBER_ROLE and REMOVE_MEMBER', () => {
+    it.each(['OWNER', 'ADMIN'] as const)('allows %s', (role) => {
+      expect(
+        canPerformOrganizationAction(
+          role,
+          ORGANIZATION_ACTIONS.CHANGE_MEMBER_ROLE,
+        ),
+      ).toBe(true);
+      expect(
+        canPerformOrganizationAction(role, ORGANIZATION_ACTIONS.REMOVE_MEMBER),
+      ).toBe(true);
+    });
+
+    it.each(['MANAGER', 'OPERATOR', 'MEMBER'] as const)('denies %s', (role) => {
+      expect(
+        canPerformOrganizationAction(
+          role,
+          ORGANIZATION_ACTIONS.CHANGE_MEMBER_ROLE,
+        ),
+      ).toBe(false);
+      expect(
+        canPerformOrganizationAction(role, ORGANIZATION_ACTIONS.REMOVE_MEMBER),
+      ).toBe(false);
+    });
+  });
+
+  describe('canRemoveMembershipRole', () => {
+    it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR', 'MEMBER'] as const)(
+      'allows OWNER to remove %s',
+      (targetRole) => {
+        expect(canRemoveMembershipRole('OWNER', targetRole)).toBe(true);
+      },
+    );
+
+    it.each(['MANAGER', 'OPERATOR', 'MEMBER'] as const)(
+      'allows ADMIN to remove %s',
+      (targetRole) => {
+        expect(canRemoveMembershipRole('ADMIN', targetRole)).toBe(true);
+      },
+    );
+
+    it('denies ADMIN removing OWNER or ADMIN', () => {
+      expect(canRemoveMembershipRole('ADMIN', 'OWNER')).toBe(false);
+      expect(canRemoveMembershipRole('ADMIN', 'ADMIN')).toBe(false);
+    });
+
+    it.each(['MANAGER', 'OPERATOR', 'MEMBER'] as const)(
+      'denies %s from removing any role',
+      (actorRole) => {
+        expect(canRemoveMembershipRole(actorRole, 'MEMBER')).toBe(false);
+      },
+    );
   });
 
   describe('canAssignMembershipRole', () => {

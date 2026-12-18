@@ -6,6 +6,7 @@ import {
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import type { AuthenticatedSessionContext } from '../../auth/session-auth.types';
 import { encodeOrganizationMembersCursor } from './organization-members-cursor';
 import { OrganizationMembersService } from './organization-members.service';
@@ -333,7 +334,11 @@ function buildService(input: {
   } as unknown as ConfigService<AppConfig, true>;
 
   return {
-    service: new OrganizationMembersService(database, config),
+    service: new OrganizationMembersService(
+      database,
+      config,
+      new AuditLogsService(),
+    ),
     limits,
   };
 }

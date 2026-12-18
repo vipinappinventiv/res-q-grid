@@ -261,6 +261,41 @@ export const ORGANIZATION_MEMBERS_HISTORY_FORBIDDEN_MESSAGE =
 export const ORGANIZATION_MEMBERS_CURSOR_INVALID_MESSAGE =
   'Invalid or expired organization members cursor.';
 
+export const ORGANIZATION_LEAVE_SUMMARY = 'Leave an organization';
+
+export const ORGANIZATION_LEFT_MESSAGE =
+  'You have left the organization successfully.';
+
+export const ORGANIZATION_OWNER_LEAVE_CONFLICT_MESSAGE =
+  'The organization owner cannot leave the organization.';
+
+export const ORGANIZATION_MEMBER_REMOVE_SUMMARY =
+  'Remove a member from an organization';
+
+export const ORGANIZATION_MEMBER_REMOVED_MESSAGE =
+  'Organization member removed successfully.';
+
+export const ORGANIZATION_MEMBER_SELF_REMOVE_FORBIDDEN_MESSAGE =
+  'You cannot remove yourself from the organization. Use the leave endpoint instead.';
+
+export const ORGANIZATION_MEMBER_ROLE_UPDATE_SUMMARY =
+  'Change an organization member role';
+
+export const ORGANIZATION_MEMBER_ROLE_UPDATED_MESSAGE =
+  'Organization member role updated successfully.';
+
+export const ORGANIZATION_MEMBER_SELF_ROLE_FORBIDDEN_MESSAGE =
+  'You cannot change your own organization role.';
+
+export const ORGANIZATION_MEMBERS_MANAGE_FORBIDDEN_MESSAGE =
+  'You do not have permission to manage members for this organization.';
+
+export const ORGANIZATION_MEMBERS_STATUS_CONFLICT_MESSAGE =
+  'Members cannot be managed while the organization is not active.';
+
+export const ORGANIZATION_LAST_OWNER_CONFLICT_MESSAGE =
+  'The last active organization owner cannot be removed or demoted.';
+
 export const ADMIN_USERS_LIST_SUMMARY = 'List platform users for Super Admin';
 
 export const ADMIN_USERS_DETAIL_SUMMARY =

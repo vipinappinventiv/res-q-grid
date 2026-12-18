@@ -36,7 +36,10 @@ import {
   JOIN_REQUESTS_LIST_INCOMING_SUMMARY,
   JOIN_REQUESTS_LIST_MINE_SUMMARY,
   ORGANIZATION_DETAIL_SUMMARY,
+  ORGANIZATION_LEAVE_SUMMARY,
   ORGANIZATION_MEMBER_DETAIL_SUMMARY,
+  ORGANIZATION_MEMBER_REMOVE_SUMMARY,
+  ORGANIZATION_MEMBER_ROLE_UPDATE_SUMMARY,
   ORGANIZATION_MEMBERS_LIST_SUMMARY,
   ORGANIZATION_TYPES_SUMMARY,
   PROFILE_SUMMARY,
@@ -156,6 +159,27 @@ describe('OpenAPI (e2e)', () => {
           'get',
         ),
       ).toBe(ORGANIZATION_MEMBER_DETAIL_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/leave`,
+          'post',
+        ),
+      ).toBe(ORGANIZATION_LEAVE_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/members/{membershipId}`,
+          'delete',
+        ),
+      ).toBe(ORGANIZATION_MEMBER_REMOVE_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/members/{membershipId}/role`,
+          'patch',
+        ),
+      ).toBe(ORGANIZATION_MEMBER_ROLE_UPDATE_SUMMARY);
       expect(
         operationSummary(
           spec.text,

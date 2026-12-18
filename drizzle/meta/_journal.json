@@ -57,6 +57,13 @@
       "when": 1797599815028,
       "tag": "0007_audit_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797607927285,
+      "tag": "0008_membership_audit_enums",
+      "breakpoints": true
     }
   ]
 }
