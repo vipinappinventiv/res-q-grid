@@ -231,6 +231,9 @@ export const JOIN_REQUEST_DUPLICATE_PENDING_MESSAGE =
 export const JOIN_REQUEST_FORBIDDEN_MESSAGE =
   'You do not have permission to manage join requests for this organization.';
 
+export const JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE =
+  'Join requests cannot be approved for organizations that are not active.';
+
 export const JOIN_REQUEST_STATE_CONFLICT_MESSAGE =
   'This join request can no longer be updated.';
 

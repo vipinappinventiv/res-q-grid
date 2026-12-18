@@ -14,6 +14,7 @@ import {
   JOIN_REQUEST_FORBIDDEN_MESSAGE,
   JOIN_REQUEST_NOT_FOUND_MESSAGE,
   JOIN_REQUEST_NOT_JOINABLE_MESSAGE,
+  JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE,
   JOIN_REQUEST_STATE_CONFLICT_MESSAGE,
 } from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
@@ -719,6 +720,275 @@ describe('OrganizationJoinRequestsService PostgreSQL integration', () => {
       );
     expect(activeMemberships).toHaveLength(0);
   });
+
+  it.each([['SUSPENDED'], ['REJECTED']] as const)(
+    'rejects APPROVE with 409 after organization becomes %s, leaving rows unchanged',
+    async (nextStatus) => {
+      const pending = await service.submit(requesterAuth, IDS.activeNgo, null);
+
+      await db
+        .update(organizations)
+        .set({ status: nextStatus, updatedAt: new Date() })
+        .where(eq(organizations.id, IDS.activeNgo));
+
+      try {
+        await expect(
+          service.decide(ownerAuth, IDS.activeNgo, pending.request.id, {
+            decision: 'APPROVE',
+            assignedRole: 'MEMBER',
+          }),
+        ).rejects.toThrow(JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE);
+
+        const [request] = await db
+          .select({ status: organizationJoinRequests.status })
+          .from(organizationJoinRequests)
+          .where(eq(organizationJoinRequests.id, pending.request.id));
+        expect(request?.status).toBe('PENDING');
+
+        const activeMemberships = await db
+          .select({ id: memberships.id })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.userId, IDS.requester),
+              eq(memberships.organizationId, IDS.activeNgo),
+              eq(memberships.status, 'ACTIVE'),
+            ),
+          );
+        expect(activeMemberships).toHaveLength(0);
+      } finally {
+        await db
+          .update(organizations)
+          .set({ status: 'ACTIVE', updatedAt: new Date() })
+          .where(eq(organizations.id, IDS.activeNgo));
+      }
+    },
+  );
+
+  it('rejects APPROVE when organization is PENDING_VERIFICATION without mutating rows', async () => {
+    const [pending] = await db
+      .insert(organizationJoinRequests)
+      .values({
+        organizationId: IDS.pendingNgo,
+        userId: IDS.requester,
+        message: 'Pre-existing pending',
+        status: 'PENDING',
+      })
+      .returning({ id: organizationJoinRequests.id });
+
+    await expect(
+      service.decide(ownerAuth, IDS.pendingNgo, pending.id, {
+        decision: 'APPROVE',
+        assignedRole: 'MEMBER',
+      }),
+    ).rejects.toThrow(JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE);
+
+    const [request] = await db
+      .select({ status: organizationJoinRequests.status })
+      .from(organizationJoinRequests)
+      .where(eq(organizationJoinRequests.id, pending.id));
+    expect(request?.status).toBe('PENDING');
+
+    const activeMemberships = await db
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.userId, IDS.requester),
+          eq(memberships.organizationId, IDS.pendingNgo),
+          eq(memberships.status, 'ACTIVE'),
+        ),
+      );
+    expect(activeMemberships).toHaveLength(0);
+  });
+
+  it.each([
+    [IDS.suspendedNgo, 'SUSPENDED'],
+    [IDS.rejectedNgo, 'REJECTED'],
+  ] as const)(
+    'still allows REJECT when organization is %s',
+    async (organizationId) => {
+      const [pending] = await db
+        .insert(organizationJoinRequests)
+        .values({
+          organizationId,
+          userId: IDS.requester,
+          message: 'Reject while inactive org',
+          status: 'PENDING',
+        })
+        .returning({ id: organizationJoinRequests.id });
+
+      const rejected = await service.decide(
+        ownerAuth,
+        organizationId,
+        pending.id,
+        {
+          decision: 'REJECT',
+          reviewNote: 'Closed',
+        },
+      );
+
+      expect(rejected.request.status).toBe('REJECTED');
+      expect(rejected.membership).toBeUndefined();
+
+      const activeMemberships = await db
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.userId, IDS.requester),
+            eq(memberships.organizationId, organizationId),
+            eq(memberships.status, 'ACTIVE'),
+          ),
+        );
+      expect(activeMemberships).toHaveLength(0);
+    },
+  );
+
+  it.each([['SUSPENDED'], ['REJECTED']] as const)(
+    'serializes concurrent join approval against organization becoming %s',
+    async (nextStatus) => {
+      const pending = await service.submit(requesterAuth, IDS.activeNgo, null);
+
+      let releaseLifecycleHold!: () => void;
+      const lifecycleHold = new Promise<void>((resolve) => {
+        releaseLifecycleHold = resolve;
+      });
+      let markLifecycleLocked!: () => void;
+      const lifecycleLocked = new Promise<void>((resolve) => {
+        markLifecycleLocked = resolve;
+      });
+
+      const lifecyclePromise = db.transaction(async (tx) => {
+        await tx
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, IDS.activeNgo))
+          .limit(1)
+          .for('update');
+        markLifecycleLocked();
+        await lifecycleHold;
+        await tx
+          .update(organizations)
+          .set({ status: nextStatus, updatedAt: new Date() })
+          .where(eq(organizations.id, IDS.activeNgo));
+      });
+
+      try {
+        await lifecycleLocked;
+
+        const approvePromise = service.decide(
+          ownerAuth,
+          IDS.activeNgo,
+          pending.request.id,
+          {
+            decision: 'APPROVE',
+            assignedRole: 'MEMBER',
+          },
+        );
+
+        // Approve waits on the organization row lock held by the lifecycle tx.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        releaseLifecycleHold();
+
+        await expect(approvePromise).rejects.toThrow(
+          JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE,
+        );
+        await lifecyclePromise;
+
+        const [request] = await db
+          .select({ status: organizationJoinRequests.status })
+          .from(organizationJoinRequests)
+          .where(eq(organizationJoinRequests.id, pending.request.id));
+        expect(request?.status).toBe('PENDING');
+
+        const activeMemberships = await db
+          .select({ id: memberships.id })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.userId, IDS.requester),
+              eq(memberships.organizationId, IDS.activeNgo),
+              eq(memberships.status, 'ACTIVE'),
+            ),
+          );
+        expect(activeMemberships).toHaveLength(0);
+      } finally {
+        await lifecyclePromise.catch(() => undefined);
+        await db
+          .update(organizations)
+          .set({ status: 'ACTIVE', updatedAt: new Date() })
+          .where(eq(organizations.id, IDS.activeNgo));
+      }
+    },
+  );
+
+  it('lets APPROVE finish when it holds the organization lock before suspension', async () => {
+    const pending = await service.submit(requesterAuth, IDS.activeNgo, null);
+
+    let releaseApproveHold!: () => void;
+    const approveHold = new Promise<void>((resolve) => {
+      releaseApproveHold = resolve;
+    });
+    let markApprovePastOrgLock!: () => void;
+    const approvePastOrgLock = new Promise<void>((resolve) => {
+      markApprovePastOrgLock = resolve;
+    });
+
+    service.afterApproveMembershipInsert = async () => {
+      markApprovePastOrgLock();
+      await approveHold;
+    };
+
+    const approvePromise = service.decide(
+      ownerAuth,
+      IDS.activeNgo,
+      pending.request.id,
+      {
+        decision: 'APPROVE',
+        assignedRole: 'MEMBER',
+      },
+    );
+
+    try {
+      await approvePastOrgLock;
+
+      const suspendPromise = db.transaction(async (tx) => {
+        await tx
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, IDS.activeNgo))
+          .limit(1)
+          .for('update');
+        await tx
+          .update(organizations)
+          .set({ status: 'SUSPENDED', updatedAt: new Date() })
+          .where(eq(organizations.id, IDS.activeNgo));
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      releaseApproveHold();
+
+      const approved = await approvePromise;
+      expect(approved.request.status).toBe('APPROVED');
+      expect(approved.membership?.status).toBe('ACTIVE');
+
+      await suspendPromise;
+
+      const [org] = await db
+        .select({ status: organizations.status })
+        .from(organizations)
+        .where(eq(organizations.id, IDS.activeNgo));
+      expect(org?.status).toBe('SUSPENDED');
+    } finally {
+      service.afterApproveMembershipInsert = undefined;
+      releaseApproveHold?.();
+      await db
+        .update(organizations)
+        .set({ status: 'ACTIVE', updatedAt: new Date() })
+        .where(eq(organizations.id, IDS.activeNgo));
+    }
+  });
 });
 
 function authContext(userId: string): AuthenticatedSessionContext {
@@ -857,6 +1127,24 @@ async function seedJoinRequestIntegrationData(
       userId: IDS.member,
       organizationId: IDS.activeNgo,
       role: 'MEMBER',
+      status: 'ACTIVE',
+    },
+    {
+      userId: IDS.owner,
+      organizationId: IDS.suspendedNgo,
+      role: 'OWNER',
+      status: 'ACTIVE',
+    },
+    {
+      userId: IDS.owner,
+      organizationId: IDS.rejectedNgo,
+      role: 'OWNER',
+      status: 'ACTIVE',
+    },
+    {
+      userId: IDS.owner,
+      organizationId: IDS.pendingNgo,
+      role: 'OWNER',
       status: 'ACTIVE',
     },
   ]);

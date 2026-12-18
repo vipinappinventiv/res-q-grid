@@ -14,6 +14,7 @@ import {
   JOIN_REQUEST_FORBIDDEN_MESSAGE,
   JOIN_REQUEST_NOT_FOUND_MESSAGE,
   JOIN_REQUEST_NOT_JOINABLE_MESSAGE,
+  JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE,
   JOIN_REQUEST_STATE_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
@@ -486,6 +487,27 @@ export class OrganizationJoinRequestsService {
 
       // Same (requester, org) advisory lock as submit() — see submit() docs.
       await lockMembershipPair(tx, request.userId, organizationId);
+
+      // Serialize against Super Admin org lifecycle (approve/reject/status),
+      // which also locks organizations with SELECT … FOR UPDATE.
+      // Lock order: join_request → advisory pair → organization (admin locks
+      // organization only, so this cannot deadlock with lifecycle updates).
+      const [organization] = await tx
+        .select({
+          id: organizations.id,
+          status: organizations.status,
+        })
+        .from(organizations)
+        .where(eq(organizations.id, organizationId))
+        .limit(1)
+        .for('update');
+
+      if (organization === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+      if (organization.status !== 'ACTIVE') {
+        throw new ConflictException(JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE);
+      }
 
       const existingMembership = await this.findActiveMembership(
         request.userId,

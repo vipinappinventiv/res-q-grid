@@ -12,6 +12,7 @@ import {
   JOIN_REQUEST_FORBIDDEN_MESSAGE,
   JOIN_REQUEST_NOT_FOUND_MESSAGE,
   JOIN_REQUEST_NOT_JOINABLE_MESSAGE,
+  JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE,
   JOIN_REQUEST_STATE_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
@@ -226,13 +227,14 @@ describe('OrganizationJoinRequestsService', () => {
       const reviewedAt = new Date('2026-12-17T10:05:00.000Z');
       jest.useFakeTimers().setSystemTime(reviewedAt);
 
-      const { service } = buildDecideService({
+      const { service, state } = buildDecideService({
         lockedRequest: {
           id: 'req-1',
           organizationId: 'org-1',
           userId: 'user-requester',
           status: 'PENDING',
         },
+        organization: { id: 'org-1', status: 'ACTIVE' },
         approver: { id: 'mem-owner', role: 'OWNER' },
         requesterActiveMembership: undefined,
         updatedRequest: {
@@ -267,6 +269,9 @@ describe('OrganizationJoinRequestsService', () => {
           status: 'ACTIVE',
         },
       });
+      expect(state.organizationLockCount).toBe(1);
+      expect(state.membershipInsertCount).toBe(1);
+      expect(state.joinRequestUpdateCount).toBe(1);
 
       jest.useRealTimers();
     });
@@ -317,6 +322,7 @@ describe('OrganizationJoinRequestsService', () => {
           userId: 'user-requester',
           status: 'PENDING',
         },
+        organization: { id: 'org-1', status: 'ACTIVE' },
         approver: { id: 'mem-owner', role: 'OWNER' },
         requesterActiveMembership: { id: 'mem-existing', role: 'MEMBER' },
       });
@@ -328,6 +334,84 @@ describe('OrganizationJoinRequestsService', () => {
         }),
       ).rejects.toThrow(JOIN_REQUEST_ALREADY_MEMBER_MESSAGE);
     });
+
+    it.each([['SUSPENDED'], ['REJECTED'], ['PENDING_VERIFICATION']] as const)(
+      'rejects APPROVE when organization is %s without mutating membership or request',
+      async (status) => {
+        const { service, state } = buildDecideService({
+          lockedRequest: {
+            id: 'req-1',
+            organizationId: 'org-1',
+            userId: 'user-requester',
+            status: 'PENDING',
+          },
+          organization: { id: 'org-1', status },
+          approver: { id: 'mem-owner', role: 'OWNER' },
+          requesterActiveMembership: undefined,
+        });
+
+        let thrown: unknown;
+        try {
+          await service.decide(ownerAuth, 'org-1', 'req-1', {
+            decision: 'APPROVE',
+            assignedRole: 'MEMBER',
+          });
+        } catch (error) {
+          thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(ConflictException);
+        expect((thrown as ConflictException).message).toBe(
+          JOIN_REQUEST_ORG_NOT_ACTIVE_MESSAGE,
+        );
+        expect(state.membershipInsertCount).toBe(0);
+        expect(state.joinRequestUpdateCount).toBe(0);
+        expect(state.organizationLockCount).toBe(1);
+      },
+    );
+
+    it.each([['SUSPENDED'], ['REJECTED']] as const)(
+      'still allows REJECT when organization is %s',
+      async (status) => {
+        const reviewedAt = new Date('2026-12-17T10:05:00.000Z');
+        jest.useFakeTimers().setSystemTime(reviewedAt);
+
+        const { service, state } = buildDecideService({
+          lockedRequest: {
+            id: 'req-1',
+            organizationId: 'org-1',
+            userId: 'user-requester',
+            status: 'PENDING',
+          },
+          organization: { id: 'org-1', status },
+          approver: { id: 'mem-owner', role: 'OWNER' },
+          updatedRequest: {
+            id: 'req-1',
+            status: 'REJECTED',
+            reviewedAt,
+            reviewNote: null,
+          },
+        });
+
+        await expect(
+          service.decide(ownerAuth, 'org-1', 'req-1', {
+            decision: 'REJECT',
+          }),
+        ).resolves.toEqual({
+          request: {
+            id: 'req-1',
+            status: 'REJECTED',
+            reviewedAt,
+            reviewNote: null,
+          },
+        });
+        expect(state.membershipInsertCount).toBe(0);
+        expect(state.joinRequestUpdateCount).toBe(1);
+        expect(state.organizationLockCount).toBe(0);
+
+        jest.useRealTimers();
+      },
+    );
   });
 
   describe('cancel', () => {
@@ -482,6 +566,7 @@ function buildDecideService(options: {
     userId: string;
     status: string;
   };
+  organization?: { id: string; status: string };
   approver?: { id: string; role: string };
   requesterActiveMembership?: { id: string; role: string };
   updatedRequest?: {
@@ -491,8 +576,20 @@ function buildDecideService(options: {
     reviewNote: string | null;
   };
   createdMembership?: { id: string; role: string; status: string };
-}): { service: OrganizationJoinRequestsService } {
+}): {
+  service: OrganizationJoinRequestsService;
+  state: {
+    membershipInsertCount: number;
+    joinRequestUpdateCount: number;
+    organizationLockCount: number;
+  };
+} {
   let selectCount = 0;
+  const state = {
+    membershipInsertCount: 0,
+    joinRequestUpdateCount: 0,
+    organizationLockCount: 0,
+  };
 
   const tx = {
     execute: jest.fn(() => Promise.resolve([{ pg_advisory_xact_lock: '' }])),
@@ -508,6 +605,16 @@ function buildDecideService(options: {
           options.approver === undefined ? [] : [options.approver],
         );
       }
+      if (selectCount === 3) {
+        return createSelectBuilder(
+          options.organization === undefined
+            ? [{ id: 'org-1', status: 'ACTIVE' }]
+            : [options.organization],
+          () => {
+            state.organizationLockCount += 1;
+          },
+        );
+      }
       return createSelectBuilder(
         options.requesterActiveMembership === undefined
           ? []
@@ -516,34 +623,47 @@ function buildDecideService(options: {
     }),
     insert: jest.fn(() => ({
       values: jest.fn(() => ({
-        returning: jest.fn(() =>
-          Promise.resolve(
+        returning: jest.fn(() => {
+          state.membershipInsertCount += 1;
+          return Promise.resolve(
             options.createdMembership === undefined
               ? []
               : [options.createdMembership],
-          ),
-        ),
+          );
+        }),
       })),
     })),
     update: jest.fn(() => ({
       set: jest.fn(() => ({
         where: jest.fn(() => ({
-          returning: jest.fn(() =>
-            Promise.resolve(
+          returning: jest.fn(() => {
+            state.joinRequestUpdateCount += 1;
+            return Promise.resolve(
               options.updatedRequest === undefined
                 ? []
                 : [options.updatedRequest],
-            ),
-          ),
+            );
+          }),
         })),
       })),
     })),
   };
 
   const db = {
-    transaction: jest.fn((callback: (tx: typeof tx) => unknown) =>
-      Promise.resolve(callback(tx)),
-    ),
+    transaction: jest.fn(async (callback: (tx: typeof tx) => unknown) => {
+      const snapshot = {
+        membershipInsertCount: state.membershipInsertCount,
+        joinRequestUpdateCount: state.joinRequestUpdateCount,
+      };
+      try {
+        return await callback(tx);
+      } catch (error) {
+        // Simulate rollback of row mutations only; lock acquisition still happened.
+        state.membershipInsertCount = snapshot.membershipInsertCount;
+        state.joinRequestUpdateCount = snapshot.joinRequestUpdateCount;
+        throw error;
+      }
+    }),
   };
 
   return {
@@ -551,6 +671,7 @@ function buildDecideService(options: {
       { db } as unknown as DatabaseService,
       buildConfig(),
     ),
+    state,
   };
 }
 
@@ -604,7 +725,7 @@ function buildCancelService(options: {
   };
 }
 
-function createSelectBuilder(rows: unknown[]) {
+function createSelectBuilder(rows: unknown[], onForUpdate?: () => void) {
   const builder: {
     from: jest.Mock;
     innerJoin: jest.Mock;
@@ -619,7 +740,10 @@ function createSelectBuilder(rows: unknown[]) {
     where: jest.fn(() => builder),
     orderBy: jest.fn(() => builder),
     limit: jest.fn(() => builder),
-    for: jest.fn(() => Promise.resolve(rows)),
+    for: jest.fn(() => {
+      onForUpdate?.();
+      return Promise.resolve(rows);
+    }),
     then: (onfulfilled, onrejected) =>
       Promise.resolve(rows).then(onfulfilled, onrejected),
   };
