@@ -13,6 +13,21 @@ jobs:
   check:
     runs-on: ubuntu-latest
     services:
+      postgres:
+        # Matches local docker-compose PostGIS image (required for geography + migrations).
+        image: imresamu/postgis:16-3.5
+        env:
+          POSTGRES_USER: resqgrid
+          POSTGRES_PASSWORD: resqgrid
+          POSTGRES_DB: resqgrid
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U resqgrid -d resqgrid"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
       redis:
         image: redis:7-alpine
         ports:
@@ -22,6 +37,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+
     env:
       NODE_ENV: development
       PORT: 3000
@@ -29,17 +45,33 @@ jobs:
       REDIS_URL: redis://localhost:6379
       OTP_HASH_SECRET: ci-only-otp-hash-secret-not-real!!
       RATE_LIMIT_HASH_SECRET: ci-only-rate-limit-hash-secret!!
+      SEARCH_CURSOR_HMAC_SECRET: ci-only-search-cursor-hmac-secret!!
       RESEND_API_KEY: re_test_ci_only_not_a_real_key
       RESEND_FROM_EMAIL: ResQGrid <onboarding@resend.dev>
+      SESSION_TTL_SECONDS: '2592000'
 
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run test:e2e
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply Drizzle migrations
+        run: npm run db:migrate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit and integration tests
+        run: npm test
+
+      - name: E2E tests
+        run: npm run test:e2e
+
+      - name: Build
+        run: npm run build
