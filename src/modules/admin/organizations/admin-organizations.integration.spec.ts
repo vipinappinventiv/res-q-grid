@@ -1,10 +1,16 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import type { AppConfig } from '../../../config/env.validation';
 import {
+  ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
@@ -228,6 +234,122 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
       service.getOrganizationById('0f222222-2222-4222-8222-222222222299'),
+    ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
+  });
+
+  it('approves a pending organization and persists approval metadata', async () => {
+    const before = await service.getOrganizationById(IDS.restaurantPending);
+    expect(before.status).toBe('PENDING_VERIFICATION');
+    expect(before.approvedAt).toBeNull();
+    expect(before.approvedByUserId).toBeNull();
+
+    const result = await service.approveOrganization(
+      IDS.creator,
+      IDS.restaurantPending,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: IDS.restaurantPending,
+        status: 'ACTIVE',
+        approvedByUserId: IDS.creator,
+      }),
+    );
+    expect(result.approvedAt).toBeInstanceOf(Date);
+    expect(result.updatedAt.getTime()).toBeGreaterThan(
+      before.updatedAt.getTime(),
+    );
+
+    const [persisted] = await db
+      .select({
+        status: organizations.status,
+        approvedAt: organizations.approvedAt,
+        approvedByUserId: organizations.approvedByUserId,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, IDS.restaurantPending))
+      .limit(1);
+
+    expect(persisted).toEqual(
+      expect.objectContaining({
+        status: 'ACTIVE',
+        approvedByUserId: IDS.creator,
+      }),
+    );
+    expect(persisted?.approvedAt).toBeInstanceOf(Date);
+  });
+
+  it('is idempotent for an already approved ACTIVE organization', async () => {
+    const before = await service.getOrganizationById(IDS.ngoActive);
+    expect(before.status).toBe('ACTIVE');
+    expect(before.approvedAt).toBeInstanceOf(Date);
+    expect(before.approvedByUserId).toBe(IDS.creator);
+
+    const result = await service.approveOrganization(
+      IDS.creator,
+      IDS.ngoActive,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: IDS.ngoActive,
+        status: 'ACTIVE',
+        approvedAt: before.approvedAt,
+        approvedByUserId: IDS.creator,
+        updatedAt: before.updatedAt,
+      }),
+    );
+  });
+
+  it('repairs ACTIVE organizations missing approval metadata', async () => {
+    const before = await service.getOrganizationById(IDS.householdActive);
+    expect(before.status).toBe('ACTIVE');
+    expect(before.approvedAt).toBeNull();
+    expect(before.approvedByUserId).toBeNull();
+
+    const result = await service.approveOrganization(
+      IDS.creator,
+      IDS.householdActive,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: IDS.householdActive,
+        status: 'ACTIVE',
+        approvedByUserId: IDS.creator,
+      }),
+    );
+    expect(result.approvedAt).toBeInstanceOf(Date);
+  });
+
+  it('rejects REJECTED and SUSPENDED organizations with HTTP 409', async () => {
+    await expect(
+      service.approveOrganization(IDS.creator, IDS.restaurantRejected),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.approveOrganization(IDS.creator, IDS.restaurantRejected),
+    ).rejects.toThrow(ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE);
+
+    await expect(
+      service.approveOrganization(IDS.creator, IDS.transportSuspended),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.approveOrganization(IDS.creator, IDS.transportSuspended),
+    ).rejects.toThrow(ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE);
+  });
+
+  it('rejects approving a missing organization with HTTP 404', async () => {
+    await expect(
+      service.approveOrganization(
+        IDS.creator,
+        '0f222222-2222-4222-8222-222222222299',
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.approveOrganization(
+        IDS.creator,
+        '0f222222-2222-4222-8222-222222222299',
+      ),
     ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
   });
 });

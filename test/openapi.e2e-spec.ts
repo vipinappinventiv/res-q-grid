@@ -13,6 +13,7 @@ import {
 } from './../src/constants/api.constants';
 import {
   ADMIN_USER_ORGANIZATIONS_SUMMARY,
+  ADMIN_ORGANIZATIONS_APPROVE_SUMMARY,
   ADMIN_ORGANIZATIONS_DETAIL_SUMMARY,
   ADMIN_ORGANIZATIONS_LIST_SUMMARY,
   ADMIN_USER_REACTIVATE_SUMMARY,
@@ -217,6 +218,13 @@ describe('OpenAPI (e2e)', () => {
           'get',
         ),
       ).toBe(ADMIN_ORGANIZATIONS_DETAIL_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/admin/organizations/{organizationId}/approve`,
+          'patch',
+        ),
+      ).toBe(ADMIN_ORGANIZATIONS_APPROVE_SUMMARY);
 
       const openApi = JSON.parse(spec.text) as {
         components?: { securitySchemes?: Record<string, unknown> };

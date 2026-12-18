@@ -22,6 +22,28 @@ import { AdminOrganizationsService } from './organizations/admin-organizations.s
 
 const ORGANIZATION_ID = '22222222-2222-4222-8222-222222222222';
 
+const ORGANIZATION_RESPONSE = {
+  id: ORGANIZATION_ID,
+  name: 'ABC Restaurant',
+  type: 'RESTAURANT',
+  capability: 'DONATE',
+  status: 'PENDING_VERIFICATION',
+  registrationNumber: null,
+  createdByUserId: '11111111-1111-4111-8111-111111111111',
+  approvedAt: null,
+  approvedByUserId: null,
+  createdAt: new Date('2026-12-17T10:00:00.000Z'),
+  updatedAt: new Date('2026-12-17T10:00:00.000Z'),
+} as const;
+
+const APPROVED_ORGANIZATION_RESPONSE = {
+  ...ORGANIZATION_RESPONSE,
+  status: 'ACTIVE',
+  approvedAt: new Date('2026-12-18T10:00:00.000Z'),
+  approvedByUserId: 'user-1',
+  updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+} as const;
+
 describe('AdminOrganizationsController authorization', () => {
   let app: INestApplication;
   let authContext: AuthenticatedSessionContext | undefined;
@@ -29,19 +51,12 @@ describe('AdminOrganizationsController authorization', () => {
     items: [],
     pagination: { limit: 20, hasMore: false, nextCursor: null },
   });
-  const getOrganizationById = jest.fn().mockResolvedValue({
-    id: ORGANIZATION_ID,
-    name: 'ABC Restaurant',
-    type: 'RESTAURANT',
-    capability: 'DONATE',
-    status: 'PENDING_VERIFICATION',
-    registrationNumber: null,
-    createdByUserId: '11111111-1111-4111-8111-111111111111',
-    approvedAt: null,
-    approvedByUserId: null,
-    createdAt: new Date('2026-12-17T10:00:00.000Z'),
-    updatedAt: new Date('2026-12-17T10:00:00.000Z'),
-  });
+  const getOrganizationById = jest
+    .fn()
+    .mockResolvedValue({ ...ORGANIZATION_RESPONSE });
+  const approveOrganization = jest
+    .fn()
+    .mockResolvedValue({ ...APPROVED_ORGANIZATION_RESPONSE });
 
   beforeAll(async () => {
     const sessionAuthStub: CanActivate = {
@@ -63,7 +78,11 @@ describe('AdminOrganizationsController authorization', () => {
         SuperAdminGuard,
         {
           provide: AdminOrganizationsService,
-          useValue: { listOrganizations, getOrganizationById },
+          useValue: {
+            listOrganizations,
+            getOrganizationById,
+            approveOrganization,
+          },
         },
       ],
     })
@@ -89,18 +108,10 @@ describe('AdminOrganizationsController authorization', () => {
   beforeEach(() => {
     listOrganizations.mockClear();
     getOrganizationById.mockClear();
-    getOrganizationById.mockResolvedValue({
-      id: ORGANIZATION_ID,
-      name: 'ABC Restaurant',
-      type: 'RESTAURANT',
-      capability: 'DONATE',
-      status: 'PENDING_VERIFICATION',
-      registrationNumber: null,
-      createdByUserId: '11111111-1111-4111-8111-111111111111',
-      approvedAt: null,
-      approvedByUserId: null,
-      createdAt: new Date('2026-12-17T10:00:00.000Z'),
-      updatedAt: new Date('2026-12-17T10:00:00.000Z'),
+    approveOrganization.mockClear();
+    getOrganizationById.mockResolvedValue({ ...ORGANIZATION_RESPONSE });
+    approveOrganization.mockResolvedValue({
+      ...APPROVED_ORGANIZATION_RESPONSE,
     });
     authContext = undefined;
   });
@@ -218,6 +229,58 @@ describe('AdminOrganizationsController authorization', () => {
       message: ORGANIZATION_NOT_FOUND_MESSAGE,
       statusCode: 404,
     });
+  });
+
+  it('allows SUPER_ADMIN to access PATCH /admin/organizations/:organizationId/approve', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/approve`)
+      .expect(200);
+
+    expect(approveOrganization).toHaveBeenCalledWith('user-1', ORGANIZATION_ID);
+  });
+
+  it('rejects unauthenticated approve access with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/approve`)
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(approveOrganization).not.toHaveBeenCalled();
+  });
+
+  it('rejects a normal USER on approve with HTTP 403', async () => {
+    authContext = authFor('USER');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/approve`)
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+      statusCode: 403,
+    });
+    expect(approveOrganization).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid approve organizationId UUID with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch('/admin/organizations/not-a-uuid/approve')
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+    });
+    expect(String((response.body as { message?: unknown }).message)).toMatch(
+      /uuid/i,
+    );
+    expect(approveOrganization).not.toHaveBeenCalled();
   });
 });
 

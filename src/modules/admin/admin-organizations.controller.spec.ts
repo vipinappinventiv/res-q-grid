@@ -6,6 +6,7 @@ describe('AdminOrganizationsController', () => {
   let adminOrganizations: {
     listOrganizations: jest.Mock;
     getOrganizationById: jest.Mock;
+    approveOrganization: jest.Mock;
   };
   let controller: AdminOrganizationsController;
 
@@ -27,6 +28,19 @@ describe('AdminOrganizationsController', () => {
         approvedByUserId: null,
         createdAt: new Date('2026-12-17T10:00:00.000Z'),
         updatedAt: new Date('2026-12-17T10:00:00.000Z'),
+      }),
+      approveOrganization: jest.fn().mockResolvedValue({
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'ABC Restaurant',
+        type: 'RESTAURANT',
+        capability: 'DONATE',
+        status: 'ACTIVE',
+        registrationNumber: null,
+        createdByUserId: '11111111-1111-4111-8111-111111111111',
+        approvedAt: new Date('2026-12-18T10:00:00.000Z'),
+        approvedByUserId: '33333333-3333-4333-8333-333333333333',
+        createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-18T10:00:00.000Z'),
       }),
     };
     controller = new AdminOrganizationsController(
@@ -57,5 +71,35 @@ describe('AdminOrganizationsController', () => {
     expect(adminOrganizations.getOrganizationById).toHaveBeenCalledWith(
       organizationId,
     );
+  });
+
+  it('approves an organization with the authenticated actor id', async () => {
+    const actorId = '33333333-3333-4333-8333-333333333333';
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+    const auth = {
+      userId: actorId,
+      sessionId: 'session-1',
+      user: {
+        id: actorId,
+        fullName: 'Super Admin',
+        email: 'admin@example.com',
+        phone: '+14155550000',
+        platformRole: 'SUPER_ADMIN' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+
+    const result = await controller.approveOrganization(auth, organizationId);
+
+    expect(adminOrganizations.approveOrganization).toHaveBeenCalledWith(
+      actorId,
+      organizationId,
+    );
+    expect(result).toMatchObject({
+      id: organizationId,
+      status: 'ACTIVE',
+      approvedByUserId: actorId,
+    });
   });
 });

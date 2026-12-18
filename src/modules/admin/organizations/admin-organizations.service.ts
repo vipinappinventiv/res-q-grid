@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, desc, eq, ilike, lt, or, type SQL } from 'drizzle-orm';
 import type { AppConfig } from '../../../config/env.validation';
@@ -6,7 +10,11 @@ import {
   ADMIN_ORGANIZATIONS_DEFAULT_PAGE_SIZE,
   ADMIN_ORGANIZATIONS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-organizations.constants';
-import { ORGANIZATION_NOT_FOUND_MESSAGE } from '../../../constants/messages.constants';
+import {
+  ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE,
+  ORGANIZATION_NOT_FOUND_MESSAGE,
+} from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import { organizations } from '../../../database/schema';
 import type {
@@ -166,6 +174,66 @@ export class AdminOrganizationsService {
     }
 
     return toAdminOrganizationListItem(row);
+  }
+
+  /**
+   * Approves a pending organization (or repairs ACTIVE rows missing approval
+   * metadata). REJECTED and SUSPENDED orgs cannot be approved via this path.
+   */
+  async approveOrganization(
+    actorUserId: string,
+    organizationId: string,
+  ): Promise<AdminOrganizationListItem> {
+    return this.database.db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select(adminOrganizationSelect)
+        .from(organizations)
+        .where(eq(organizations.id, organizationId))
+        .limit(1)
+        .for('update');
+
+      if (locked === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      if (locked.status === 'REJECTED') {
+        throw new ConflictException(
+          ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
+        );
+      }
+
+      if (locked.status === 'SUSPENDED') {
+        throw new ConflictException(
+          ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE,
+        );
+      }
+
+      if (
+        locked.status === 'ACTIVE' &&
+        locked.approvedAt !== null &&
+        locked.approvedByUserId !== null
+      ) {
+        return toAdminOrganizationListItem(locked);
+      }
+
+      const now = new Date();
+      const [updated] = await tx
+        .update(organizations)
+        .set({
+          status: 'ACTIVE',
+          approvedAt: locked.approvedAt ?? now,
+          approvedByUserId: locked.approvedByUserId ?? actorUserId,
+          updatedAt: now,
+        })
+        .where(eq(organizations.id, organizationId))
+        .returning(adminOrganizationSelect);
+
+      if (updated === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      return toAdminOrganizationListItem(updated);
+    });
   }
 }
 

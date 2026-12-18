@@ -1,14 +1,18 @@
 import {
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -18,6 +22,9 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_APPROVE_SUMMARY,
+  ADMIN_ORGANIZATIONS_APPROVED_MESSAGE,
   ADMIN_ORGANIZATIONS_DETAIL_FETCHED_MESSAGE,
   ADMIN_ORGANIZATIONS_DETAIL_SUMMARY,
   ADMIN_ORGANIZATIONS_FETCHED_MESSAGE,
@@ -26,7 +33,8 @@ import {
   SESSION_UNAUTHORIZED_MESSAGE,
   SUPER_ADMIN_FORBIDDEN_MESSAGE,
 } from '../../constants/messages.constants';
-import { SessionAuthGuard } from '../auth/session-auth.guard';
+import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
+import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { ListAdminOrganizationsQueryDto } from './dto/list-admin-organizations-query.dto';
 import {
@@ -47,6 +55,14 @@ const ADMIN_ORGANIZATION_EXAMPLE = {
   approvedByUserId: null,
   createdAt: '2026-12-17T10:00:00.000Z',
   updatedAt: '2026-12-17T10:00:00.000Z',
+} as const;
+
+const ADMIN_ORGANIZATION_APPROVED_EXAMPLE = {
+  ...ADMIN_ORGANIZATION_EXAMPLE,
+  status: 'ACTIVE',
+  approvedAt: '2026-12-18T10:00:00.000Z',
+  approvedByUserId: '33333333-3333-4333-8333-333333333333',
+  updatedAt: '2026-12-18T10:00:00.000Z',
 } as const;
 
 @ApiTags('Admin')
@@ -101,6 +117,87 @@ export class AdminOrganizationsController {
     @Query() query: ListAdminOrganizationsQueryDto,
   ): Promise<AdminOrganizationsListResult> {
     return this.adminOrganizations.listOrganizations(query);
+  }
+
+  @Patch(':organizationId/approve')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard, SuperAdminGuard)
+  @ApiOperation({
+    summary: ADMIN_ORGANIZATIONS_APPROVE_SUMMARY,
+    description:
+      'Approves a PENDING_VERIFICATION organization, or repairs ACTIVE rows missing approval metadata. REJECTED and SUSPENDED organizations cannot be approved. Idempotent when already ACTIVE with complete approval metadata.',
+  })
+  @ApiOkResponse({
+    description:
+      'Organization approved (or already approved). Sets ACTIVE and approval metadata.',
+    schema: {
+      example: {
+        success: true,
+        message: ADMIN_ORGANIZATIONS_APPROVED_MESSAGE,
+        data: ADMIN_ORGANIZATION_APPROVED_EXAMPLE,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated caller is not a Super Admin.',
+    schema: {
+      example: {
+        success: false,
+        message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'No organization exists for the given organizationId.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization status does not allow approval (REJECTED or SUSPENDED).',
+    schema: {
+      example: {
+        success: false,
+        message: ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ADMIN_ORGANIZATIONS_APPROVED_MESSAGE)
+  approveOrganization(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ): Promise<AdminOrganizationListItem> {
+    return this.adminOrganizations.approveOrganization(
+      auth.userId,
+      organizationId,
+    );
   }
 
   @Get(':organizationId')

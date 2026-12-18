@@ -286,3 +286,15 @@ export const ADMIN_ORGANIZATIONS_DETAIL_FETCHED_MESSAGE =
 
 export const ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE =
   'Invalid or expired admin organizations cursor.';
+
+export const ADMIN_ORGANIZATIONS_APPROVE_SUMMARY =
+  'Approve a platform organization (Super Admin)';
+
+export const ADMIN_ORGANIZATIONS_APPROVED_MESSAGE =
+  'Organization approved successfully.';
+
+export const ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE =
+  'Rejected organizations cannot be approved.';
+
+export const ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE =
+  'Suspended organizations cannot be approved directly.';

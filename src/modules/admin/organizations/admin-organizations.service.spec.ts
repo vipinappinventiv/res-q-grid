@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../../../config/env.validation';
 import {
@@ -6,10 +10,13 @@ import {
   ADMIN_ORGANIZATIONS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-organizations.constants';
 import {
+  ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
+import { organizations } from '../../../database/schema';
 import {
   encodeAdminOrganizationsCursor,
   type AdminOrganizationsCursorScope,
@@ -183,6 +190,194 @@ describe('AdminOrganizationsService', () => {
       service.getOrganizationById('22222222-2222-4222-8222-222222222299'),
     ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
   });
+
+  describe('approveOrganization', () => {
+    const actorId = '33333333-3333-4333-8333-333333333333';
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+    const createdAt = new Date('2026-12-17T10:00:00.000Z');
+    const priorApprovedAt = new Date('2026-12-16T10:00:00.000Z');
+    const priorApproverId = '44444444-4444-4444-8444-444444444444';
+
+    it('approves a PENDING_VERIFICATION organization', async () => {
+      const { service, state, database } = buildApproveService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'PENDING_VERIFICATION',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: null,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.approveOrganization(actorId, organizationId);
+
+      expect(result).toMatchObject({
+        id: organizationId,
+        name: 'ABC Restaurant',
+        status: 'ACTIVE',
+        approvedByUserId: actorId,
+        createdAt,
+      });
+      expect(result.approvedAt).toBeInstanceOf(Date);
+      expect(result.updatedAt).toBeInstanceOf(Date);
+      expect(result.updatedAt.getTime()).not.toBe(createdAt.getTime());
+      expect(state.organization?.status).toBe('ACTIVE');
+      expect(state.organization?.approvedByUserId).toBe(actorId);
+      expect(state.organizationUpdateCount).toBe(1);
+      expect(database.db.transaction).toHaveBeenCalledTimes(1);
+      expect(state.usedForUpdate).toBe(true);
+    });
+
+    it('is idempotent when ACTIVE with complete approval metadata', async () => {
+      const { service, state } = buildApproveService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: priorApprovedAt,
+          approvedByUserId: priorApproverId,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.approveOrganization(actorId, organizationId);
+
+      expect(result).toMatchObject({
+        status: 'ACTIVE',
+        approvedAt: priorApprovedAt,
+        approvedByUserId: priorApproverId,
+        updatedAt: createdAt,
+      });
+      expect(state.organizationUpdateCount).toBe(0);
+      expect(state.organization?.approvedByUserId).toBe(priorApproverId);
+      expect(state.organization?.approvedAt).toEqual(priorApprovedAt);
+    });
+
+    it('repairs ACTIVE organizations missing approval metadata', async () => {
+      const { service, state } = buildApproveService({
+        organization: {
+          id: organizationId,
+          name: 'Household',
+          type: 'HOUSEHOLD',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: null,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.approveOrganization(actorId, organizationId);
+
+      expect(result.status).toBe('ACTIVE');
+      expect(result.approvedAt).toBeInstanceOf(Date);
+      expect(result.approvedByUserId).toBe(actorId);
+      expect(result.updatedAt.getTime()).not.toBe(createdAt.getTime());
+      expect(state.organizationUpdateCount).toBe(1);
+    });
+
+    it('preserves existing approvedAt when repairing only approvedByUserId', async () => {
+      const { service, state } = buildApproveService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: priorApprovedAt,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.approveOrganization(actorId, organizationId);
+
+      expect(result.approvedAt).toEqual(priorApprovedAt);
+      expect(result.approvedByUserId).toBe(actorId);
+      expect(state.organizationUpdateCount).toBe(1);
+    });
+
+    it('rejects REJECTED organizations with HTTP 409', async () => {
+      const { service, state, database } = buildApproveService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'REJECTED',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: null,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      await expect(
+        service.approveOrganization(actorId, organizationId),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.approveOrganization(actorId, organizationId),
+      ).rejects.toThrow(ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE);
+      expect(state.organizationUpdateCount).toBe(0);
+      expect(database.db.transaction).toHaveBeenCalled();
+    });
+
+    it('rejects SUSPENDED organizations with HTTP 409', async () => {
+      const { service, state } = buildApproveService({
+        organization: {
+          id: organizationId,
+          name: 'Transport Co',
+          type: 'TRANSPORT_PROVIDER',
+          capability: 'TRANSPORT',
+          status: 'SUSPENDED',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: null,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      await expect(
+        service.approveOrganization(actorId, organizationId),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.approveOrganization(actorId, organizationId),
+      ).rejects.toThrow(ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE);
+      expect(state.organizationUpdateCount).toBe(0);
+    });
+
+    it('rejects a missing organization with HTTP 404', async () => {
+      const { service } = buildApproveService({ organization: undefined });
+
+      await expect(
+        service.approveOrganization(actorId, organizationId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        service.approveOrganization(actorId, organizationId),
+      ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
+    });
+  });
 });
 
 function listRow(index: number) {
@@ -244,5 +439,135 @@ function buildService(rows: unknown[]): {
   return {
     service: new AdminOrganizationsService(database, config),
     limits,
+  };
+}
+
+type ApproveOrganizationRow = {
+  id: string;
+  name: string;
+  type: 'RESTAURANT' | 'HOUSEHOLD' | 'NGO' | 'TRANSPORT_PROVIDER';
+  capability: 'DONATE' | 'RECEIVE' | 'TRANSPORT';
+  status: 'PENDING_VERIFICATION' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED';
+  registrationNumber: string | null;
+  createdByUserId: string;
+  approvedAt: Date | null;
+  approvedByUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function buildApproveService(input: {
+  organization: ApproveOrganizationRow | undefined;
+}): {
+  service: AdminOrganizationsService;
+  state: {
+    organization: ApproveOrganizationRow | undefined;
+    organizationUpdateCount: number;
+    usedForUpdate: boolean;
+  };
+  database: { db: { transaction: jest.Mock } };
+} {
+  const state = {
+    organization:
+      input.organization === undefined ? undefined : { ...input.organization },
+    organizationUpdateCount: 0,
+    usedForUpdate: false,
+  };
+
+  const database = {
+    db: {
+      transaction: jest.fn(
+        async (
+          callback: (tx: {
+            select: jest.Mock;
+            update: jest.Mock;
+          }) => Promise<unknown>,
+        ) => {
+          const snapshot = {
+            organization:
+              state.organization === undefined
+                ? undefined
+                : { ...state.organization },
+            organizationUpdateCount: state.organizationUpdateCount,
+          };
+
+          const tx = {
+            select: jest.fn(() => ({
+              from: jest.fn(() => ({
+                where: jest.fn(() => ({
+                  limit: jest.fn(() => ({
+                    for: jest.fn((lock: string) => {
+                      if (lock === 'update') {
+                        state.usedForUpdate = true;
+                      }
+                      return Promise.resolve(
+                        state.organization === undefined
+                          ? []
+                          : [{ ...state.organization }],
+                      );
+                    }),
+                  })),
+                })),
+              })),
+            })),
+            update: jest.fn((table: unknown) => ({
+              set: jest.fn((values: Record<string, unknown>) => ({
+                where: jest.fn(() => {
+                  if (
+                    table !== organizations ||
+                    state.organization === undefined
+                  ) {
+                    return {
+                      returning: jest.fn(() => Promise.resolve([])),
+                    };
+                  }
+
+                  state.organizationUpdateCount += 1;
+                  state.organization = {
+                    ...state.organization,
+                    status: values.status as ApproveOrganizationRow['status'],
+                    approvedAt: values.approvedAt as Date | null,
+                    approvedByUserId: values.approvedByUserId as string | null,
+                    updatedAt: values.updatedAt as Date,
+                  };
+
+                  return {
+                    returning: jest.fn(() =>
+                      Promise.resolve([{ ...state.organization! }]),
+                    ),
+                  };
+                }),
+              })),
+            })),
+          };
+
+          try {
+            return await callback(tx);
+          } catch (error) {
+            state.organization = snapshot.organization;
+            state.organizationUpdateCount = snapshot.organizationUpdateCount;
+            throw error;
+          }
+        },
+      ),
+    },
+  };
+
+  const config = {
+    get: (key: keyof AppConfig) => {
+      if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+        return CURSOR_SECRET;
+      }
+      throw new Error(`Unexpected config key ${String(key)}`);
+    },
+  } as unknown as ConfigService<AppConfig, true>;
+
+  return {
+    service: new AdminOrganizationsService(
+      database as unknown as DatabaseService,
+      config,
+    ),
+    state,
+    database,
   };
 }
