@@ -50,6 +50,13 @@
       "when": 1797595493014,
       "tag": "0006_drop_organization_rejection_metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797599815028,
+      "tag": "0007_audit_logs",
+      "breakpoints": true
     }
   ]
 }

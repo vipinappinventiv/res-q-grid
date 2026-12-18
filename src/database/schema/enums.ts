@@ -57,3 +57,20 @@ export const organizationJoinRequestStatusEnum = pgEnum(
   'organization_join_request_status',
   ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'],
 );
+
+export const auditActionEnum = pgEnum('audit_action', [
+  'USER_SUSPENDED',
+  'USER_REACTIVATED',
+  'ORGANIZATION_APPROVED',
+  'ORGANIZATION_REJECTED',
+  'ORGANIZATION_SUSPENDED',
+  'ORGANIZATION_REACTIVATED',
+  'JOIN_REQUEST_APPROVED',
+  'JOIN_REQUEST_REJECTED',
+]);
+
+export const auditResourceTypeEnum = pgEnum('audit_resource_type', [
+  'USER',
+  'ORGANIZATION',
+  'ORGANIZATION_JOIN_REQUEST',
+]);
