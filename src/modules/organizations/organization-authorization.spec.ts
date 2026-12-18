@@ -1,0 +1,111 @@
+import {
+  ORGANIZATION_ACTIONS,
+  ORGANIZATION_MEMBERSHIP_ROLES,
+  JOIN_REQUEST_ASSIGNABLE_ROLES,
+  canAssignMembershipRole,
+  canPerformOrganizationAction,
+  isOrganizationMembershipRole,
+} from './organization-authorization';
+
+describe('organization-authorization', () => {
+  describe('canPerformOrganizationAction CREATE_LOCATION', () => {
+    it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'] as const)(
+      'allows %s',
+      (role) => {
+        expect(
+          canPerformOrganizationAction(
+            role,
+            ORGANIZATION_ACTIONS.CREATE_LOCATION,
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it('denies MEMBER', () => {
+      expect(
+        canPerformOrganizationAction(
+          'MEMBER',
+          ORGANIZATION_ACTIONS.CREATE_LOCATION,
+        ),
+      ).toBe(false);
+    });
+
+    it('denies unknown roles', () => {
+      expect(
+        canPerformOrganizationAction(
+          'SUPER_ADMIN',
+          ORGANIZATION_ACTIONS.CREATE_LOCATION,
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe('canPerformOrganizationAction MANAGE_JOIN_REQUESTS', () => {
+    it.each(['OWNER', 'ADMIN'] as const)('allows %s', (role) => {
+      expect(
+        canPerformOrganizationAction(
+          role,
+          ORGANIZATION_ACTIONS.MANAGE_JOIN_REQUESTS,
+        ),
+      ).toBe(true);
+    });
+
+    it.each(['MANAGER', 'OPERATOR', 'MEMBER'] as const)('denies %s', (role) => {
+      expect(
+        canPerformOrganizationAction(
+          role,
+          ORGANIZATION_ACTIONS.MANAGE_JOIN_REQUESTS,
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe('canAssignMembershipRole', () => {
+    it.each([...JOIN_REQUEST_ASSIGNABLE_ROLES])(
+      'allows OWNER to assign %s',
+      (assignedRole) => {
+        expect(canAssignMembershipRole('OWNER', assignedRole)).toBe(true);
+      },
+    );
+
+    it('denies OWNER assigning OWNER', () => {
+      expect(canAssignMembershipRole('OWNER', 'OWNER')).toBe(false);
+    });
+
+    it.each(['MANAGER', 'OPERATOR', 'MEMBER'] as const)(
+      'allows ADMIN to assign %s',
+      (assignedRole) => {
+        expect(canAssignMembershipRole('ADMIN', assignedRole)).toBe(true);
+      },
+    );
+
+    it('denies ADMIN assigning ADMIN', () => {
+      expect(canAssignMembershipRole('ADMIN', 'ADMIN')).toBe(false);
+    });
+
+    it('denies ADMIN assigning OWNER', () => {
+      expect(canAssignMembershipRole('ADMIN', 'OWNER')).toBe(false);
+    });
+
+    it.each(['MANAGER', 'OPERATOR', 'MEMBER'] as const)(
+      'denies %s from assigning any role',
+      (approverRole) => {
+        for (const assignedRole of JOIN_REQUEST_ASSIGNABLE_ROLES) {
+          expect(canAssignMembershipRole(approverRole, assignedRole)).toBe(
+            false,
+          );
+        }
+      },
+    );
+  });
+
+  describe('isOrganizationMembershipRole', () => {
+    it.each([...ORGANIZATION_MEMBERSHIP_ROLES])('accepts %s', (role) => {
+      expect(isOrganizationMembershipRole(role)).toBe(true);
+    });
+
+    it('rejects unknown values', () => {
+      expect(isOrganizationMembershipRole('SUPER_ADMIN')).toBe(false);
+    });
+  });
+});

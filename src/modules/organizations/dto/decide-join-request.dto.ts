@@ -11,12 +11,15 @@ import {
   type ValidationArguments,
 } from 'class-validator';
 import { ORGANIZATION_JOIN_REQUEST_MESSAGE_MAX_LENGTH } from '../../../constants/organization-join-request.constants';
+import {
+  JOIN_REQUEST_ASSIGNABLE_ROLES,
+  type JoinRequestAssignableRole,
+} from '../organization-authorization';
 
 const DECISIONS = ['APPROVE', 'REJECT'] as const;
-const ASSIGNABLE_ROLES = ['ADMIN', 'MANAGER', 'OPERATOR', 'MEMBER'] as const;
 
 export type JoinRequestDecision = (typeof DECISIONS)[number];
-export type JoinRequestAssignableRole = (typeof ASSIGNABLE_ROLES)[number];
+export type { JoinRequestAssignableRole };
 
 @ValidatorConstraint({
   name: 'decideAssignedRoleMatchesDecision',
@@ -28,7 +31,7 @@ class DecideAssignedRoleConstraint implements ValidatorConstraintInterface {
     if (dto.decision === 'APPROVE') {
       return (
         typeof value === 'string' &&
-        (ASSIGNABLE_ROLES as readonly string[]).includes(value)
+        (JOIN_REQUEST_ASSIGNABLE_ROLES as readonly string[]).includes(value)
       );
     }
     if (dto.decision === 'REJECT') {
@@ -52,7 +55,7 @@ export class DecideJoinRequestDto {
   decision!: JoinRequestDecision;
 
   @ApiPropertyOptional({
-    enum: ASSIGNABLE_ROLES,
+    enum: JOIN_REQUEST_ASSIGNABLE_ROLES,
     description: 'Required when decision is APPROVE. Forbidden when REJECT.',
   })
   @Validate(DecideAssignedRoleConstraint)

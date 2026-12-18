@@ -25,6 +25,10 @@ import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import type { CreateOrganizationDto } from './dto/create-organization.dto';
 import type { CreateOrganizationLocationDto } from './dto/create-organization-location.dto';
 import {
+  ORGANIZATION_ACTIONS,
+  canPerformOrganizationAction,
+} from './organization-authorization';
+import {
   PARTICIPATION_TYPES,
   resolveOrganizationCreation,
   type OrganizationCapability,
@@ -118,13 +122,6 @@ interface ActiveLocationRow {
   postalCode: string;
   isPrimary: boolean;
 }
-
-const LOCATION_CREATE_ROLES: ReadonlySet<string> = new Set([
-  'OWNER',
-  'ADMIN',
-  'MANAGER',
-  'OPERATOR',
-]);
 
 @Injectable()
 export class OrganizationsService {
@@ -349,7 +346,12 @@ export class OrganizationsService {
         throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
       }
 
-      if (!LOCATION_CREATE_ROLES.has(activeMembership.role)) {
+      if (
+        !canPerformOrganizationAction(
+          activeMembership.role,
+          ORGANIZATION_ACTIONS.CREATE_LOCATION,
+        )
+      ) {
         throw new ForbiddenException(ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE);
       }
 

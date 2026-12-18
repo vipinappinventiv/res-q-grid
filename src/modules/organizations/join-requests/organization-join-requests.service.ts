@@ -32,26 +32,18 @@ import {
 import type { AuthenticatedSessionContext } from '../../auth/session-auth.types';
 import type { DecideJoinRequestDto } from '../dto/decide-join-request.dto';
 import type { JoinRequestStatusFilter } from '../dto/list-join-requests-query.dto';
+import {
+  ORGANIZATION_ACTIONS,
+  canAssignMembershipRole,
+  canPerformOrganizationAction,
+  type OrganizationMembershipRole,
+} from '../organization-authorization';
 import { lockMembershipPair } from './membership-pair-lock';
 import {
   decodeJoinRequestCursor,
   encodeJoinRequestCursor,
   type JoinRequestCursorScope,
 } from './organization-join-request-cursor';
-
-type MembershipRole = 'OWNER' | 'ADMIN' | 'MANAGER' | 'OPERATOR' | 'MEMBER';
-
-const OWNER_ASSIGNABLE = new Set<MembershipRole>([
-  'ADMIN',
-  'MANAGER',
-  'OPERATOR',
-  'MEMBER',
-]);
-const ADMIN_ASSIGNABLE = new Set<MembershipRole>([
-  'MANAGER',
-  'OPERATOR',
-  'MEMBER',
-]);
 
 export interface JoinRequestSummary {
   id: string;
@@ -443,7 +435,12 @@ export class OrganizationJoinRequestsService {
       if (approver === undefined) {
         throw new NotFoundException(JOIN_REQUEST_NOT_FOUND_MESSAGE);
       }
-      if (approver.role !== 'OWNER' && approver.role !== 'ADMIN') {
+      if (
+        !canPerformOrganizationAction(
+          approver.role,
+          ORGANIZATION_ACTIONS.MANAGE_JOIN_REQUESTS,
+        )
+      ) {
         throw new ForbiddenException(JOIN_REQUEST_FORBIDDEN_MESSAGE);
       }
 
@@ -481,7 +478,7 @@ export class OrganizationJoinRequestsService {
       }
 
       const assignedRole = dto.assignedRole!;
-      if (!canAssignRole(approver.role, assignedRole)) {
+      if (!canAssignMembershipRole(approver.role, assignedRole)) {
         throw new ForbiddenException(JOIN_REQUEST_FORBIDDEN_MESSAGE);
       }
 
@@ -661,7 +658,12 @@ export class OrganizationJoinRequestsService {
     if (membership === undefined) {
       throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
     }
-    if (membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
+    if (
+      !canPerformOrganizationAction(
+        membership.role,
+        ORGANIZATION_ACTIONS.MANAGE_JOIN_REQUESTS,
+      )
+    ) {
       throw new ForbiddenException(JOIN_REQUEST_FORBIDDEN_MESSAGE);
     }
   }
@@ -670,7 +672,7 @@ export class OrganizationJoinRequestsService {
     userId: string,
     organizationId: string,
     executor: Pick<DatabaseService['db'], 'select'> = this.database.db,
-  ): Promise<{ id: string; role: MembershipRole } | undefined> {
+  ): Promise<{ id: string; role: OrganizationMembershipRole } | undefined> {
     const [membership] = await executor
       .select({
         id: memberships.id,
@@ -702,19 +704,6 @@ function isJoinableOrganization(organization: {
   status: string;
 }): boolean {
   return organization.status === 'ACTIVE' && organization.type !== 'HOUSEHOLD';
-}
-
-function canAssignRole(
-  approverRole: MembershipRole,
-  assignedRole: MembershipRole,
-): boolean {
-  if (approverRole === 'OWNER') {
-    return OWNER_ASSIGNABLE.has(assignedRole);
-  }
-  if (approverRole === 'ADMIN') {
-    return ADMIN_ASSIGNABLE.has(assignedRole);
-  }
-  return false;
 }
 
 function resolvePageSize(limit: number | undefined): number {
