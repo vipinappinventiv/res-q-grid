@@ -1,9 +1,13 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
+import {
+  decodeSignedCursorPayload,
+  encodeSignedCursor,
+  isCursorExpired,
+} from '../../../common/cursor/signed-cursor';
 import {
   ORGANIZATION_SEARCH_COORDINATE_DECIMAL_PLACES,
   ORGANIZATION_SEARCH_CURSOR_HMAC_PURPOSE,
-  ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH,
   ORGANIZATION_SEARCH_CURSOR_TTL_SECONDS,
   ORGANIZATION_SEARCH_RANKING_VERSION,
 } from '../../../constants/organization-search.constants';
@@ -55,8 +59,6 @@ export function hashOrganizationSearchIntent(
 export function encodeOrganizationSearchCursor(
   input: EncodeOrganizationSearchCursorInput,
 ): string {
-  assertSecret(input.hmacSecret);
-
   const nowMs = input.nowMs ?? Date.now();
   const ttlSeconds = input.ttlSeconds ?? ORGANIZATION_SEARCH_CURSOR_TTL_SECONDS;
   const version = input.rankingVersion ?? ORGANIZATION_SEARCH_RANKING_VERSION;
@@ -69,11 +71,11 @@ export function encodeOrganizationSearchCursor(
     exp: Math.floor(nowMs / 1000) + ttlSeconds,
   };
 
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString(
-    'base64url',
-  );
-  const signature = signCursorBody(body, input.hmacSecret);
-  return `${body}.${signature}`;
+  return encodeSignedCursor({
+    purpose: ORGANIZATION_SEARCH_CURSOR_HMAC_PURPOSE,
+    payload,
+    hmacSecret: input.hmacSecret,
+  });
 }
 
 /**
@@ -83,49 +85,35 @@ export function encodeOrganizationSearchCursor(
 export function decodeOrganizationSearchCursor(
   input: DecodeOrganizationSearchCursorInput,
 ): OrganizationSearchCursorPayload {
-  assertSecret(input.hmacSecret);
-
-  const parts = input.cursor.split('.');
-  if (parts.length !== 2 || parts[0].length === 0 || parts[1].length === 0) {
+  const decoded = decodeSignedCursorPayload({
+    cursor: input.cursor,
+    purpose: ORGANIZATION_SEARCH_CURSOR_HMAC_PURPOSE,
+    hmacSecret: input.hmacSecret,
+  });
+  if (!decoded.ok) {
     throw invalidCursor();
   }
 
-  const [body, signature] = parts;
-  const expectedSignature = signCursorBody(body, input.hmacSecret);
-
-  if (!safeEqualUtf8(signature, expectedSignature)) {
-    throw invalidCursor();
-  }
-
-  let payload: OrganizationSearchCursorPayload;
-  try {
-    payload = JSON.parse(
-      Buffer.from(body, 'base64url').toString('utf8'),
-    ) as OrganizationSearchCursorPayload;
-  } catch {
-    throw invalidCursor();
-  }
-
-  if (!isCursorPayloadShape(payload)) {
+  if (!isCursorPayloadShape(decoded.payload)) {
     throw invalidCursor();
   }
 
   const nowMs = input.nowMs ?? Date.now();
-  if (payload.exp * 1000 <= nowMs) {
+  if (isCursorExpired(decoded.payload.exp, nowMs)) {
     throw invalidCursor();
   }
 
   const expectedVersion =
     input.expectedRankingVersion ?? ORGANIZATION_SEARCH_RANKING_VERSION;
-  if (payload.v !== expectedVersion) {
+  if (decoded.payload.v !== expectedVersion) {
     throw invalidCursor();
   }
 
-  if (payload.intentHash !== input.expectedIntentHash) {
+  if (decoded.payload.intentHash !== input.expectedIntentHash) {
     throw invalidCursor();
   }
 
-  return payload;
+  return decoded.payload;
 }
 
 function canonicalizeIntentForHash(
@@ -158,23 +146,6 @@ function canonicalizeIntentForHash(
   return JSON.stringify(canonical);
 }
 
-function signCursorBody(body: string, hmacSecret: string): string {
-  return createHmac('sha256', hmacSecret)
-    .update(`${ORGANIZATION_SEARCH_CURSOR_HMAC_PURPOSE}:${body}`, 'utf8')
-    .digest('base64url');
-}
-
-function assertSecret(secret: string): void {
-  if (
-    typeof secret !== 'string' ||
-    secret.trim().length < ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH
-  ) {
-    throw new Error(
-      `Search cursor HMAC secret must be at least ${ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
-    );
-  }
-}
-
 function invalidCursor(): BadRequestException {
   return new BadRequestException(SEARCH_CURSOR_INVALID_MESSAGE);
 }
@@ -199,19 +170,6 @@ function isCursorPayloadShape(
     typeof payload.exp === 'number' &&
     Number.isInteger(payload.exp)
   );
-}
-
-function safeEqualUtf8(left: string, right: string): boolean {
-  try {
-    const leftBuf = Buffer.from(left, 'utf8');
-    const rightBuf = Buffer.from(right, 'utf8');
-    if (leftBuf.length !== rightBuf.length) {
-      return false;
-    }
-    return timingSafeEqual(leftBuf, rightBuf);
-  } catch {
-    return false;
-  }
 }
 
 /** Exported for tests that need to inspect hash inputs without encoding. */

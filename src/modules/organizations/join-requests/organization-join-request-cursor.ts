@@ -1,12 +1,16 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
+import {
+  decodeSignedCursorPayload,
+  encodeSignedCursor,
+  isCursorExpired,
+} from '../../../common/cursor/signed-cursor';
 import {
   ORGANIZATION_JOIN_REQUEST_CURSOR_HMAC_PURPOSE,
   ORGANIZATION_JOIN_REQUEST_CURSOR_TTL_SECONDS,
   ORGANIZATION_JOIN_REQUEST_CURSOR_VERSION,
 } from '../../../constants/organization-join-request.constants';
 import { JOIN_REQUEST_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
-import { ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH } from '../../../constants/organization-search.constants';
 
 export type JoinRequestCursorScope =
   | { kind: 'incoming'; organizationId: string; status: string | null }
@@ -37,7 +41,6 @@ export function encodeJoinRequestCursor(input: {
   hmacSecret: string; //Token par digital signature lagane ke liye secret.
   nowMs?: number; //Current timestamp in milliseconds.
 }): string {
-  assertSecret(input.hmacSecret);
   const nowMs = input.nowMs ?? Date.now();
   const payload: JoinRequestCursorPayload = {
     v: ORGANIZATION_JOIN_REQUEST_CURSOR_VERSION,
@@ -47,10 +50,11 @@ export function encodeJoinRequestCursor(input: {
     exp:
       Math.floor(nowMs / 1000) + ORGANIZATION_JOIN_REQUEST_CURSOR_TTL_SECONDS,
   };
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString(
-    'base64url',
-  );
-  return `${body}.${sign(body, input.hmacSecret)}`;
+  return encodeSignedCursor({
+    purpose: ORGANIZATION_JOIN_REQUEST_CURSOR_HMAC_PURPOSE,
+    payload,
+    hmacSecret: input.hmacSecret,
+  });
 }
 
 export function decodeJoinRequestCursor(input: {
@@ -59,25 +63,20 @@ export function decodeJoinRequestCursor(input: {
   hmacSecret: string;
   nowMs?: number;
 }): { createdAt: Date; id: string } {
-  assertSecret(input.hmacSecret);
-  const parts = input.cursor.split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    throw invalidCursor();
-  }
-  const [body, signature] = parts;
-  if (!safeEqualUtf8(signature, sign(body, input.hmacSecret))) {
-    throw invalidCursor();
-  }
-
-  let payload: JoinRequestCursorPayload;
-  try {
-    payload = JSON.parse(
-      Buffer.from(body, 'base64url').toString('utf8'),
-    ) as JoinRequestCursorPayload;
-  } catch {
+  const decoded = decodeSignedCursorPayload({
+    cursor: input.cursor,
+    purpose: ORGANIZATION_JOIN_REQUEST_CURSOR_HMAC_PURPOSE,
+    hmacSecret: input.hmacSecret,
+  });
+  if (
+    !decoded.ok ||
+    typeof decoded.payload !== 'object' ||
+    decoded.payload === null
+  ) {
     throw invalidCursor();
   }
 
+  const payload = decoded.payload as JoinRequestCursorPayload;
   const nowMs = input.nowMs ?? Date.now();
   if (
     payload.v !== ORGANIZATION_JOIN_REQUEST_CURSOR_VERSION ||
@@ -85,7 +84,7 @@ export function decodeJoinRequestCursor(input: {
     typeof payload.createdAt !== 'string' ||
     typeof payload.id !== 'string' ||
     typeof payload.exp !== 'number' ||
-    payload.exp * 1000 <= nowMs ||
+    isCursorExpired(payload.exp, nowMs) ||
     payload.scopeHash !== hashJoinRequestCursorScope(input.scope)
   ) {
     throw invalidCursor();
@@ -104,24 +103,6 @@ const UUID_PATTERN =
 
 function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
-}
-
-function sign(body: string, secret: string): string {
-  return createHmac('sha256', secret)
-    .update(`${ORGANIZATION_JOIN_REQUEST_CURSOR_HMAC_PURPOSE}:${body}`, 'utf8')
-    .digest('base64url');
-}
-
-function assertSecret(secret: string): void {
-  if (secret.length < ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH) {
-    throw new Error('Join-request cursor HMAC secret is too short.');
-  }
-}
-
-function safeEqualUtf8(a: string, b: string): boolean {
-  const left = Buffer.from(a, 'utf8');
-  const right = Buffer.from(b, 'utf8');
-  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 function invalidCursor(): BadRequestException {

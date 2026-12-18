@@ -46,9 +46,6 @@ export const ORGANIZATION_SEARCH_CURSOR_MAX_LENGTH = 2048;
  */
 export const ORGANIZATION_SEARCH_CANDIDATE_MONITOR_THRESHOLD = 200;
 
-/** Minimum HMAC secret length for search cursor signing. */
-export const ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH = 32;
-
 /** Purpose prefix bound into cursor HMAC messages. */
 export const ORGANIZATION_SEARCH_CURSOR_HMAC_PURPOSE =
   'organization-search-cursor';

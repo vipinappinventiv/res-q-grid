@@ -1,5 +1,5 @@
 import { RATE_LIMIT_HASH_SECRET_MIN_LENGTH } from '../common/rate-limit/rate-limit.constants';
-import { ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH } from '../constants/organization-search.constants';
+import { CURSOR_HMAC_SECRET_MIN_LENGTH } from '../constants/cursor.constants';
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
 import {
   SESSION_TTL_SECONDS_DEFAULT,
@@ -185,13 +185,13 @@ function parseSearchCursorHmacSecret(
   if (typeof value === 'string') {
     const secret = value.trim();
 
-    if (secret.length >= ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH) {
+    if (secret.length >= CURSOR_HMAC_SECRET_MIN_LENGTH) {
       return secret;
     }
   }
 
   errors.push(
-    `SEARCH_CURSOR_HMAC_SECRET must be at least ${ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
+    `SEARCH_CURSOR_HMAC_SECRET must be at least ${CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
   );
   return undefined;
 }

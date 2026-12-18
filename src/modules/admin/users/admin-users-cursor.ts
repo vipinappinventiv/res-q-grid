@@ -1,12 +1,16 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
+import {
+  decodeSignedCursorPayload,
+  encodeSignedCursor,
+  isCursorExpired,
+} from '../../../common/cursor/signed-cursor';
 import {
   ADMIN_USERS_CURSOR_HMAC_PURPOSE,
   ADMIN_USERS_CURSOR_TTL_SECONDS,
   ADMIN_USERS_CURSOR_VERSION,
 } from '../../../constants/admin-users.constants';
 import { ADMIN_USERS_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
-import { ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH } from '../../../constants/organization-search.constants';
 
 export type AdminUsersCursorScope = {
   q: string | null;
@@ -35,7 +39,6 @@ export function encodeAdminUsersCursor(input: {
   hmacSecret: string;
   nowMs?: number;
 }): string {
-  assertSecret(input.hmacSecret);
   const nowMs = input.nowMs ?? Date.now();
   const payload: AdminUsersCursorPayload = {
     v: ADMIN_USERS_CURSOR_VERSION,
@@ -44,10 +47,11 @@ export function encodeAdminUsersCursor(input: {
     id: input.id,
     exp: Math.floor(nowMs / 1000) + ADMIN_USERS_CURSOR_TTL_SECONDS,
   };
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString(
-    'base64url',
-  );
-  return `${body}.${sign(body, input.hmacSecret)}`;
+  return encodeSignedCursor({
+    purpose: ADMIN_USERS_CURSOR_HMAC_PURPOSE,
+    payload,
+    hmacSecret: input.hmacSecret,
+  });
 }
 
 export function decodeAdminUsersCursor(input: {
@@ -56,25 +60,20 @@ export function decodeAdminUsersCursor(input: {
   hmacSecret: string;
   nowMs?: number;
 }): { createdAt: Date; id: string } {
-  assertSecret(input.hmacSecret);
-  const parts = input.cursor.split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    throw invalidCursor();
-  }
-  const [body, signature] = parts;
-  if (!safeEqualUtf8(signature, sign(body, input.hmacSecret))) {
-    throw invalidCursor();
-  }
-
-  let payload: AdminUsersCursorPayload;
-  try {
-    payload = JSON.parse(
-      Buffer.from(body, 'base64url').toString('utf8'),
-    ) as AdminUsersCursorPayload;
-  } catch {
+  const decoded = decodeSignedCursorPayload({
+    cursor: input.cursor,
+    purpose: ADMIN_USERS_CURSOR_HMAC_PURPOSE,
+    hmacSecret: input.hmacSecret,
+  });
+  if (
+    !decoded.ok ||
+    typeof decoded.payload !== 'object' ||
+    decoded.payload === null
+  ) {
     throw invalidCursor();
   }
 
+  const payload = decoded.payload as AdminUsersCursorPayload;
   const nowMs = input.nowMs ?? Date.now();
   if (
     payload.v !== ADMIN_USERS_CURSOR_VERSION ||
@@ -82,7 +81,7 @@ export function decodeAdminUsersCursor(input: {
     typeof payload.createdAt !== 'string' ||
     typeof payload.id !== 'string' ||
     typeof payload.exp !== 'number' ||
-    payload.exp * 1000 <= nowMs ||
+    isCursorExpired(payload.exp, nowMs) ||
     payload.scopeHash !== hashAdminUsersCursorScope(input.scope)
   ) {
     throw invalidCursor();
@@ -101,24 +100,6 @@ const UUID_PATTERN =
 
 function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
-}
-
-function sign(body: string, secret: string): string {
-  return createHmac('sha256', secret)
-    .update(`${ADMIN_USERS_CURSOR_HMAC_PURPOSE}:${body}`, 'utf8')
-    .digest('base64url');
-}
-
-function assertSecret(secret: string): void {
-  if (secret.length < ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH) {
-    throw new Error('Admin-users cursor HMAC secret is too short.');
-  }
-}
-
-function safeEqualUtf8(a: string, b: string): boolean {
-  const left = Buffer.from(a, 'utf8');
-  const right = Buffer.from(b, 'utf8');
-  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 function invalidCursor(): BadRequestException {

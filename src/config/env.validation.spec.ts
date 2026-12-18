@@ -1,5 +1,5 @@
 import { RATE_LIMIT_HASH_SECRET_MIN_LENGTH } from '../common/rate-limit/rate-limit.constants';
-import { ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH } from '../constants/organization-search.constants';
+import { CURSOR_HMAC_SECRET_MIN_LENGTH } from '../constants/cursor.constants';
 import { OTP_HASH_SECRET_MIN_LENGTH } from '../constants/otp.constants';
 import { SESSION_TTL_SECONDS_DEFAULT } from '../constants/session.constants';
 import { validateEnv } from './env.validation';
@@ -115,7 +115,7 @@ describe('validateEnv', () => {
         'REDIS_URL must be a redis or rediss URL',
         `OTP_HASH_SECRET must be at least ${OTP_HASH_SECRET_MIN_LENGTH} characters`,
         `RATE_LIMIT_HASH_SECRET must be at least ${RATE_LIMIT_HASH_SECRET_MIN_LENGTH} characters`,
-        `SEARCH_CURSOR_HMAC_SECRET must be at least ${ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
+        `SEARCH_CURSOR_HMAC_SECRET must be at least ${CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
         'RESEND_API_KEY must be a non-empty Resend API key',
         'RESEND_FROM_EMAIL must be an email or "Name <email@example.com>"',
       ].join('\n'),
@@ -177,17 +177,16 @@ describe('validateEnv', () => {
     },
   );
 
-  it.each([
-    '',
-    'short',
-    'x'.repeat(ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH - 1),
-  ])('rejects SEARCH_CURSOR_HMAC_SECRET value %j', (secret) => {
-    expect(() =>
-      validateEnv(config({ SEARCH_CURSOR_HMAC_SECRET: secret })),
-    ).toThrow(
-      `SEARCH_CURSOR_HMAC_SECRET must be at least ${ORGANIZATION_SEARCH_CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
-    );
-  });
+  it.each(['', 'short', 'x'.repeat(CURSOR_HMAC_SECRET_MIN_LENGTH - 1)])(
+    'rejects SEARCH_CURSOR_HMAC_SECRET value %j',
+    (secret) => {
+      expect(() =>
+        validateEnv(config({ SEARCH_CURSOR_HMAC_SECRET: secret })),
+      ).toThrow(
+        `SEARCH_CURSOR_HMAC_SECRET must be at least ${CURSOR_HMAC_SECRET_MIN_LENGTH} characters`,
+      );
+    },
+  );
 
   it.each(['', 'not-a-key', 'rk_test'])(
     'rejects RESEND_API_KEY value %j',
