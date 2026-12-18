@@ -297,9 +297,13 @@ export class AdminOrganizationsController {
   })
   @ResponseMessage(ADMIN_ORGANIZATIONS_REJECTED_MESSAGE)
   rejectOrganization(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
   ): Promise<AdminOrganizationListItem> {
-    return this.adminOrganizations.rejectOrganization(organizationId);
+    return this.adminOrganizations.rejectOrganization(
+      auth.userId,
+      organizationId,
+    );
   }
 
   @Patch(':organizationId/status')
@@ -375,11 +379,13 @@ export class AdminOrganizationsController {
     },
   })
   async updateOrganizationStatus(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
     @Body() body: UpdateAdminOrganizationStatusDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AdminOrganizationListItem> {
     const result = await this.adminOrganizations.updateOrganizationStatus(
+      auth.userId,
       organizationId,
       body.action,
     );

@@ -29,6 +29,7 @@ import {
   organizations,
   users,
 } from '../../../database/schema';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import type { AuthenticatedSessionContext } from '../../auth/session-auth.types';
 import type { DecideJoinRequestDto } from '../dto/decide-join-request.dto';
 import type { JoinRequestStatusFilter } from '../dto/list-join-requests-query.dto';
@@ -106,6 +107,7 @@ export class OrganizationJoinRequestsService {
   constructor(
     private readonly database: DatabaseService,
     config: ConfigService<AppConfig, true>,
+    private readonly auditLogs: AuditLogsService,
   ) {
     this.cursorHmacSecret = config.get('SEARCH_CURSOR_HMAC_SECRET', {
       infer: true,
@@ -474,6 +476,15 @@ export class OrganizationJoinRequestsService {
           throw new ConflictException(JOIN_REQUEST_STATE_CONFLICT_MESSAGE);
         }
 
+        await this.auditLogs.record(tx, {
+          actorUserId: auth.userId,
+          action: 'JOIN_REQUEST_REJECTED',
+          resourceType: 'ORGANIZATION_JOIN_REQUEST',
+          resourceId: requestId,
+          beforeState: { status: 'PENDING' },
+          afterState: { status: 'REJECTED' },
+        });
+
         return { request: updated };
       }
 
@@ -569,6 +580,18 @@ export class OrganizationJoinRequestsService {
       if (updated === undefined) {
         throw new ConflictException(JOIN_REQUEST_STATE_CONFLICT_MESSAGE);
       }
+
+      await this.auditLogs.record(tx, {
+        actorUserId: auth.userId,
+        action: 'JOIN_REQUEST_APPROVED',
+        resourceType: 'ORGANIZATION_JOIN_REQUEST',
+        resourceId: requestId,
+        beforeState: { status: 'PENDING' },
+        afterState: {
+          status: 'APPROVED',
+          assignedRole: membership.role,
+        },
+      });
 
       return { request: updated, membership };
     });

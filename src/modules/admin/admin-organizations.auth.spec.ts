@@ -316,7 +316,7 @@ describe('AdminOrganizationsController authorization', () => {
       .patch(`/admin/organizations/${ORGANIZATION_ID}/reject`)
       .expect(200);
 
-    expect(rejectOrganization).toHaveBeenCalledWith(ORGANIZATION_ID);
+    expect(rejectOrganization).toHaveBeenCalledWith('user-1', ORGANIZATION_ID);
   });
 
   it('rejects unauthenticated reject access with HTTP 401', async () => {
@@ -370,6 +370,7 @@ describe('AdminOrganizationsController authorization', () => {
       .expect(200);
 
     expect(updateOrganizationStatus).toHaveBeenCalledWith(
+      'user-1',
       ORGANIZATION_ID,
       'SUSPEND',
     );

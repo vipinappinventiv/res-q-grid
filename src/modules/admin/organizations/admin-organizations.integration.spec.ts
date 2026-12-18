@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import type { AppConfig } from '../../../config/env.validation';
@@ -23,7 +23,8 @@ import {
 } from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
-import { organizations, users } from '../../../database/schema';
+import { auditLogs, organizations, users } from '../../../database/schema';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import { encodeAdminOrganizationsCursor } from './admin-organizations-cursor';
 import { AdminOrganizationsService } from './admin-organizations.service';
 
@@ -86,7 +87,11 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
       },
     } as unknown as ConfigService<AppConfig, true>;
 
-    service = new AdminOrganizationsService(database, config);
+    service = new AdminOrganizationsService(
+      database,
+      config,
+      new AuditLogsService(),
+    );
 
     await cleanupAdminOrganizationsIntegrationData(db);
     await seedAdminOrganizationsIntegrationData(db);
@@ -296,6 +301,31 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
       }),
     );
     expect(persisted?.approvedAt).toBeInstanceOf(Date);
+
+    const auditRows = await db
+      .select({
+        action: auditLogs.action,
+        actorUserId: auditLogs.actorUserId,
+        beforeState: auditLogs.beforeState,
+        afterState: auditLogs.afterState,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.restaurantPending),
+          eq(auditLogs.action, 'ORGANIZATION_APPROVED'),
+        ),
+      );
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]?.action).toBe('ORGANIZATION_APPROVED');
+    expect(auditRows[0]?.actorUserId).toBe(IDS.creator);
+    expect(auditRows[0]?.beforeState).toMatchObject({
+      status: 'PENDING_VERIFICATION',
+    });
+    expect(auditRows[0]?.afterState).toMatchObject({
+      status: 'ACTIVE',
+      approvedByUserId: IDS.creator,
+    });
   });
 
   it('is idempotent for an already approved ACTIVE organization', async () => {
@@ -318,6 +348,17 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
         updatedAt: before.updatedAt,
       }),
     );
+
+    const auditRows = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.ngoActive),
+          eq(auditLogs.action, 'ORGANIZATION_APPROVED'),
+        ),
+      );
+    expect(auditRows).toEqual([]);
   });
 
   it('repairs ACTIVE organizations missing approval metadata', async () => {
@@ -339,6 +380,17 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
       }),
     );
     expect(result.approvedAt).toBeInstanceOf(Date);
+
+    const auditRows = await db
+      .select({ action: auditLogs.action })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.householdActive),
+          eq(auditLogs.action, 'ORGANIZATION_APPROVED'),
+        ),
+      );
+    expect(auditRows).toHaveLength(1);
   });
 
   it('rejects REJECTED and SUSPENDED organizations with HTTP 409', async () => {
@@ -378,7 +430,10 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     expect(before.approvedAt).toBeNull();
     expect(before.approvedByUserId).toBeNull();
 
-    const result = await service.rejectOrganization(IDS.restaurantForReject);
+    const result = await service.rejectOrganization(
+      IDS.creator,
+      IDS.restaurantForReject,
+    );
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -405,14 +460,37 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     expect(listed.items).toHaveLength(1);
     expect(listed.items[0]?.status).toBe('REJECTED');
     expect(JSON.stringify(listed)).not.toContain('rejectionReason');
+
+    const auditRows = await db
+      .select({
+        action: auditLogs.action,
+        beforeState: auditLogs.beforeState,
+        afterState: auditLogs.afterState,
+        actorUserId: auditLogs.actorUserId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.restaurantForReject),
+          eq(auditLogs.action, 'ORGANIZATION_REJECTED'),
+        ),
+      );
+    expect(auditRows).toEqual([
+      expect.objectContaining({
+        action: 'ORGANIZATION_REJECTED',
+        actorUserId: IDS.creator,
+        beforeState: { status: 'PENDING_VERIFICATION' },
+        afterState: { status: 'REJECTED' },
+      }),
+    ]);
   });
 
   it('returns 409 on repeated rejection', async () => {
     await expect(
-      service.rejectOrganization(IDS.restaurantForReject),
+      service.rejectOrganization(IDS.creator, IDS.restaurantForReject),
     ).rejects.toBeInstanceOf(ConflictException);
     await expect(
-      service.rejectOrganization(IDS.restaurantForReject),
+      service.rejectOrganization(IDS.creator, IDS.restaurantForReject),
     ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE);
   });
 
@@ -426,19 +504,19 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
   });
 
   it('returns 409 when rejecting ACTIVE or SUSPENDED organizations', async () => {
-    await expect(service.rejectOrganization(IDS.ngoActive)).rejects.toThrow(
-      ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
-    );
+    await expect(
+      service.rejectOrganization(IDS.creator, IDS.ngoActive),
+    ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE);
 
     await expect(
-      service.rejectOrganization(IDS.transportSuspended),
+      service.rejectOrganization(IDS.creator, IDS.transportSuspended),
     ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE);
   });
 
   it('keeps concurrent approve and reject results consistent', async () => {
     const outcomes = await Promise.allSettled([
       service.approveOrganization(IDS.creator, IDS.restaurantConcurrent),
-      service.rejectOrganization(IDS.restaurantConcurrent),
+      service.rejectOrganization(IDS.creator, IDS.restaurantConcurrent),
     ]);
 
     expect(outcomes.filter((item) => item.status === 'fulfilled')).toHaveLength(
@@ -472,6 +550,7 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     expect(before.approvedByUserId).toBe(IDS.creator);
 
     const suspended = await service.updateOrganizationStatus(
+      IDS.creator,
       IDS.restaurantStatusActive,
       'SUSPEND',
     );
@@ -482,14 +561,40 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
       before.updatedAt.getTime(),
     );
 
+    const suspendAudits = await db
+      .select({ action: auditLogs.action })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.restaurantStatusActive),
+          eq(auditLogs.action, 'ORGANIZATION_SUSPENDED'),
+        ),
+      );
+    expect(suspendAudits).toHaveLength(1);
+
     const suspendAgain = await service.updateOrganizationStatus(
+      IDS.creator,
       IDS.restaurantStatusActive,
       'SUSPEND',
     );
     expect(suspendAgain.status).toBe('SUSPENDED');
     expect(suspendAgain.updatedAt).toEqual(suspended.updatedAt);
+    expect(
+      (
+        await db
+          .select({ id: auditLogs.id })
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.resourceId, IDS.restaurantStatusActive),
+              eq(auditLogs.action, 'ORGANIZATION_SUSPENDED'),
+            ),
+          )
+      ).length,
+    ).toBe(1);
 
     const reactivated = await service.updateOrganizationStatus(
+      IDS.creator,
       IDS.restaurantStatusSuspended,
       'REACTIVATE',
     );
@@ -497,7 +602,19 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     expect(reactivated.approvedAt).toBeInstanceOf(Date);
     expect(reactivated.approvedByUserId).toBe(IDS.creator);
 
+    const reactivateAudits = await db
+      .select({ action: auditLogs.action })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.restaurantStatusSuspended),
+          eq(auditLogs.action, 'ORGANIZATION_REACTIVATED'),
+        ),
+      );
+    expect(reactivateAudits).toHaveLength(1);
+
     const reactivateAgain = await service.updateOrganizationStatus(
+      IDS.creator,
       IDS.restaurantStatusSuspended,
       'REACTIVATE',
     );
@@ -508,12 +625,17 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
 
   it('returns 409 for PENDING_VERIFICATION and REJECTED status actions', async () => {
     await expect(
-      service.updateOrganizationStatus(IDS.restaurantStatusPending, 'SUSPEND'),
+      service.updateOrganizationStatus(
+        IDS.creator,
+        IDS.restaurantStatusPending,
+        'SUSPEND',
+      ),
     ).rejects.toThrow(
       ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
     );
     await expect(
       service.updateOrganizationStatus(
+        IDS.creator,
         IDS.restaurantStatusPending,
         'REACTIVATE',
       ),
@@ -522,24 +644,45 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     );
 
     await expect(
-      service.updateOrganizationStatus(IDS.restaurantRejected, 'SUSPEND'),
+      service.updateOrganizationStatus(
+        IDS.creator,
+        IDS.restaurantRejected,
+        'SUSPEND',
+      ),
     ).rejects.toThrow(
       ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE,
     );
     await expect(
-      service.updateOrganizationStatus(IDS.restaurantRejected, 'REACTIVATE'),
+      service.updateOrganizationStatus(
+        IDS.creator,
+        IDS.restaurantRejected,
+        'REACTIVATE',
+      ),
     ).rejects.toThrow(
       ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE,
     );
+
+    const invalidAudits = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(
+        inArray(auditLogs.resourceId, [
+          IDS.restaurantStatusPending,
+          IDS.restaurantRejected,
+        ]),
+      );
+    expect(invalidAudits).toEqual([]);
   });
 
   it('keeps concurrent status updates consistent', async () => {
     const outcomes = await Promise.allSettled([
       service.updateOrganizationStatus(
+        IDS.creator,
         IDS.restaurantStatusConcurrent,
         'SUSPEND',
       ),
       service.updateOrganizationStatus(
+        IDS.creator,
         IDS.restaurantStatusConcurrent,
         'SUSPEND',
       ),
@@ -552,6 +695,57 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     );
     expect(finalState.status).toBe('SUSPENDED');
     expect(finalState.approvedByUserId).toBe(IDS.creator);
+  });
+
+  it('rolls back organization approve when audit insertion fails (real PostgreSQL)', async () => {
+    const database = { db } as unknown as DatabaseService;
+    const config = {
+      get: (key: keyof AppConfig) => {
+        if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+          return CURSOR_SECRET;
+        }
+        throw new Error(`Unexpected config key ${String(key)}`);
+      },
+    } as unknown as ConfigService<AppConfig, true>;
+    const failingAuditLogs = new AuditLogsService();
+    jest
+      .spyOn(failingAuditLogs, 'record')
+      .mockRejectedValue(new Error('audit insert failed'));
+    const failingService = new AdminOrganizationsService(
+      database,
+      config,
+      failingAuditLogs,
+    );
+
+    await expect(
+      failingService.approveOrganization(
+        IDS.creator,
+        IDS.restaurantStatusPending,
+      ),
+    ).rejects.toThrow('audit insert failed');
+
+    const [orgRow] = await db
+      .select({
+        status: organizations.status,
+        approvedAt: organizations.approvedAt,
+        approvedByUserId: organizations.approvedByUserId,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, IDS.restaurantStatusPending))
+      .limit(1);
+    expect(orgRow).toEqual(
+      expect.objectContaining({
+        status: 'PENDING_VERIFICATION',
+        approvedAt: null,
+        approvedByUserId: null,
+      }),
+    );
+
+    const auditRows = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, IDS.restaurantStatusPending));
+    expect(auditRows).toEqual([]);
   });
 });
 
@@ -698,6 +892,9 @@ async function seedAdminOrganizationsIntegrationData(
 async function cleanupAdminOrganizationsIntegrationData(
   db: PostgresJsDatabase<typeof schema>,
 ): Promise<void> {
+  await db
+    .delete(auditLogs)
+    .where(inArray(auditLogs.resourceId, [...ORGANIZATION_IDS]));
   await db
     .delete(organizations)
     .where(inArray(organizations.id, [...ORGANIZATION_IDS]));

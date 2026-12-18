@@ -16,11 +16,13 @@ import {
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
 import {
+  auditLogs,
   memberships,
   organizations,
   sessions,
   users,
 } from '../../../database/schema';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import { encodeAdminUsersCursor } from './admin-users-cursor';
 import { AdminUsersService } from './admin-users.service';
 
@@ -90,7 +92,7 @@ describe('AdminUsersService PostgreSQL integration', () => {
       },
     } as unknown as ConfigService<AppConfig, true>;
 
-    service = new AdminUsersService(database, config);
+    service = new AdminUsersService(database, config, new AuditLogsService());
 
     await cleanupAdminUsersIntegrationData(db);
     await seedAdminUsersIntegrationData(db);
@@ -387,8 +389,45 @@ describe('AdminUsersService PostgreSQL integration', () => {
       .where(eq(memberships.userId, IDS.activeAda));
     expect(membershipsAfter).toEqual(membershipsBefore);
 
+    const auditRows = await db
+      .select({
+        action: auditLogs.action,
+        resourceType: auditLogs.resourceType,
+        resourceId: auditLogs.resourceId,
+        beforeState: auditLogs.beforeState,
+        afterState: auditLogs.afterState,
+        actorUserId: auditLogs.actorUserId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.activeAda),
+          eq(auditLogs.action, 'USER_SUSPENDED'),
+        ),
+      );
+    expect(auditRows).toEqual([
+      expect.objectContaining({
+        action: 'USER_SUSPENDED',
+        resourceType: 'USER',
+        resourceId: IDS.activeAda,
+        actorUserId: actorId,
+        beforeState: { status: 'ACTIVE' },
+        afterState: { status: 'SUSPENDED' },
+      }),
+    ]);
+
     const again = await service.suspendUser(actorId, IDS.activeAda);
     expect(again.status).toBe('SUSPENDED');
+    const auditAfterIdempotent = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.activeAda),
+          eq(auditLogs.action, 'USER_SUSPENDED'),
+        ),
+      );
+    expect(auditAfterIdempotent).toHaveLength(1);
 
     await expect(service.suspendUser(actorId, actorId)).rejects.toThrow(
       ForbiddenException,
@@ -423,6 +462,8 @@ describe('AdminUsersService PostgreSQL integration', () => {
   });
 
   it('reactivates a suspended user without restoring sessions or memberships', async () => {
+    const actorId = await resolveSuspendActorId(db);
+
     const membershipsBefore = await db
       .select({
         id: memberships.id,
@@ -440,7 +481,7 @@ describe('AdminUsersService PostgreSQL integration', () => {
       .from(sessions)
       .where(eq(sessions.userId, IDS.activeAda));
 
-    const result = await service.reactivateUser(IDS.activeAda);
+    const result = await service.reactivateUser(actorId, IDS.activeAda);
     expect(result).toEqual(
       expect.objectContaining({
         id: IDS.activeAda,
@@ -472,19 +513,122 @@ describe('AdminUsersService PostgreSQL integration', () => {
       .where(eq(memberships.userId, IDS.activeAda));
     expect(membershipsAfter).toEqual(membershipsBefore);
 
-    const again = await service.reactivateUser(IDS.activeAda);
+    const auditRows = await db
+      .select({
+        action: auditLogs.action,
+        resourceId: auditLogs.resourceId,
+        beforeState: auditLogs.beforeState,
+        afterState: auditLogs.afterState,
+        actorUserId: auditLogs.actorUserId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.activeAda),
+          eq(auditLogs.action, 'USER_REACTIVATED'),
+        ),
+      );
+    expect(auditRows).toEqual([
+      expect.objectContaining({
+        action: 'USER_REACTIVATED',
+        resourceId: IDS.activeAda,
+        actorUserId: actorId,
+        beforeState: { status: 'SUSPENDED' },
+        afterState: { status: 'ACTIVE' },
+      }),
+    ]);
+
+    const again = await service.reactivateUser(actorId, IDS.activeAda);
     expect(again.status).toBe('ACTIVE');
     expect(again.updatedAt).toEqual(result.updatedAt);
 
+    const auditAfterIdempotent = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.activeAda),
+          eq(auditLogs.action, 'USER_REACTIVATED'),
+        ),
+      );
+    expect(auditAfterIdempotent).toHaveLength(1);
+
     await Promise.all([
-      service.reactivateUser(IDS.phoneMatch),
-      service.reactivateUser(IDS.phoneMatch),
+      service.reactivateUser(actorId, IDS.phoneMatch),
+      service.reactivateUser(actorId, IDS.phoneMatch),
     ]);
     expect((await service.getUserById(IDS.phoneMatch)).status).toBe('ACTIVE');
 
     await expect(
-      service.reactivateUser('0e111111-1111-4111-8111-111111111199'),
+      service.reactivateUser(actorId, '0e111111-1111-4111-8111-111111111199'),
     ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
+  });
+
+  it('rolls back user suspend when audit insertion fails (real PostgreSQL)', async () => {
+    const actorId = await resolveSuspendActorId(db);
+    const database = { db } as unknown as DatabaseService;
+    const config = {
+      get: (key: keyof AppConfig) => {
+        if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+          return CURSOR_SECRET;
+        }
+        throw new Error(`Unexpected config key ${String(key)}`);
+      },
+    } as unknown as ConfigService<AppConfig, true>;
+    const failingAuditLogs = new AuditLogsService();
+    jest
+      .spyOn(failingAuditLogs, 'record')
+      .mockRejectedValue(new Error('audit insert failed'));
+    const failingService = new AdminUsersService(
+      database,
+      config,
+      failingAuditLogs,
+    );
+
+    await db
+      .update(users)
+      .set({ status: 'ACTIVE', updatedAt: new Date() })
+      .where(eq(users.id, IDS.unverifiedCara));
+    await db.insert(sessions).values({
+      id: '0e444444-4444-4444-8444-444444444449',
+      userId: IDS.unverifiedCara,
+      tokenHash: 'hash-rollback-session-cara',
+      expiresAt: new Date('2027-01-01T00:00:00.000Z'),
+      revokedAt: null,
+    });
+
+    await expect(
+      failingService.suspendUser(actorId, IDS.unverifiedCara),
+    ).rejects.toThrow('audit insert failed');
+
+    const [userRow] = await db
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, IDS.unverifiedCara))
+      .limit(1);
+    expect(userRow?.status).toBe('ACTIVE');
+
+    const [sessionRow] = await db
+      .select({ revokedAt: sessions.revokedAt })
+      .from(sessions)
+      .where(eq(sessions.id, '0e444444-4444-4444-8444-444444444449'))
+      .limit(1);
+    expect(sessionRow?.revokedAt).toBeNull();
+
+    const auditRows = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, IDS.unverifiedCara),
+          eq(auditLogs.action, 'USER_SUSPENDED'),
+        ),
+      );
+    expect(auditRows).toEqual([]);
+
+    await db
+      .delete(sessions)
+      .where(eq(sessions.id, '0e444444-4444-4444-8444-444444444449'));
   });
 });
 
@@ -659,6 +803,9 @@ async function cleanupAdminUsersIntegrationData(
   db: PostgresJsDatabase<typeof schema>,
 ): Promise<void> {
   await db
+    .delete(auditLogs)
+    .where(inArray(auditLogs.resourceId, [...USER_IDS]));
+  await db
     .delete(sessions)
     .where(
       inArray(sessions.tokenHash, [
@@ -666,9 +813,17 @@ async function cleanupAdminUsersIntegrationData(
         'hash-active-session-ada-2',
         'hash-revoked-session-ada',
         'hash-active-session-phone',
+        'hash-rollback-session-cara',
       ]),
     );
-  await db.delete(sessions).where(inArray(sessions.id, [...SESSION_IDS]));
+  await db
+    .delete(sessions)
+    .where(
+      inArray(sessions.id, [
+        ...SESSION_IDS,
+        '0e444444-4444-4444-8444-444444444449',
+      ]),
+    );
   await db
     .delete(memberships)
     .where(inArray(memberships.id, [...MEMBERSHIP_IDS]));

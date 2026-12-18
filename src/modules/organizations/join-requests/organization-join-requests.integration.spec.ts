@@ -20,11 +20,13 @@ import {
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
 import {
+  auditLogs,
   memberships,
   organizationJoinRequests,
   organizations,
   users,
 } from '../../../database/schema';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import type { AuthenticatedSessionContext } from '../../auth/session-auth.types';
 import { OrganizationJoinRequestsService } from './organization-join-requests.service';
 
@@ -89,7 +91,11 @@ describe('OrganizationJoinRequestsService PostgreSQL integration', () => {
       },
     } as unknown as ConfigService<AppConfig, true>;
 
-    service = new OrganizationJoinRequestsService(database, config);
+    service = new OrganizationJoinRequestsService(
+      database,
+      config,
+      new AuditLogsService(),
+    );
 
     await cleanupJoinRequestIntegrationData(db);
     await seedJoinRequestIntegrationData(db);
@@ -105,6 +111,14 @@ describe('OrganizationJoinRequestsService PostgreSQL integration', () => {
   }, 60_000);
 
   beforeEach(async () => {
+    await db
+      .delete(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceType, 'ORGANIZATION_JOIN_REQUEST'),
+          inArray(auditLogs.actorUserId, [...USER_IDS]),
+        ),
+      );
     await db
       .delete(organizationJoinRequests)
       .where(inArray(organizationJoinRequests.organizationId, [...ORG_IDS]));
@@ -275,11 +289,42 @@ describe('OrganizationJoinRequestsService PostgreSQL integration', () => {
       );
     expect(activeMemberships).toHaveLength(1);
 
+    const auditRows = await db
+      .select({
+        action: auditLogs.action,
+        resourceId: auditLogs.resourceId,
+        beforeState: auditLogs.beforeState,
+        afterState: auditLogs.afterState,
+        actorUserId: auditLogs.actorUserId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, pending.request.id),
+          eq(auditLogs.action, 'JOIN_REQUEST_APPROVED'),
+        ),
+      );
+    expect(auditRows).toEqual([
+      expect.objectContaining({
+        action: 'JOIN_REQUEST_APPROVED',
+        resourceId: pending.request.id,
+        actorUserId: IDS.owner,
+        beforeState: { status: 'PENDING' },
+        afterState: { status: 'APPROVED', assignedRole: 'MANAGER' },
+      }),
+    ]);
+
     await expect(
       service.decide(ownerAuth, IDS.activeNgo, pending.request.id, {
         decision: 'REJECT',
       }),
     ).rejects.toThrow(JOIN_REQUEST_STATE_CONFLICT_MESSAGE);
+
+    const auditAfterConflict = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, pending.request.id));
+    expect(auditAfterConflict).toHaveLength(1);
   });
 
   it('forbids ADMIN from assigning ADMIN and lower roles from deciding', async () => {
@@ -310,6 +355,87 @@ describe('OrganizationJoinRequestsService PostgreSQL integration', () => {
     );
     expect(rejected.request.status).toBe('REJECTED');
     expect(rejected.membership).toBeUndefined();
+
+    const rejectAudits = await db
+      .select({
+        action: auditLogs.action,
+        afterState: auditLogs.afterState,
+        actorUserId: auditLogs.actorUserId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, pending.request.id),
+          eq(auditLogs.action, 'JOIN_REQUEST_REJECTED'),
+        ),
+      );
+    expect(rejectAudits).toEqual([
+      expect.objectContaining({
+        action: 'JOIN_REQUEST_REJECTED',
+        actorUserId: IDS.admin,
+        afterState: { status: 'REJECTED' },
+      }),
+    ]);
+
+    const forbiddenAudits = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(eq(auditLogs.action, 'JOIN_REQUEST_APPROVED'));
+    expect(forbiddenAudits).toEqual([]);
+  });
+
+  it('rolls back join approve when audit insertion fails (real PostgreSQL)', async () => {
+    const pending = await service.submit(requesterAuth, IDS.activeNgo, null);
+    const database = { db } as unknown as DatabaseService;
+    const config = {
+      get: (key: keyof AppConfig) => {
+        if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+          return CURSOR_SECRET;
+        }
+        throw new Error(`Unexpected config key ${String(key)}`);
+      },
+    } as unknown as ConfigService<AppConfig, true>;
+    const failingAuditLogs = new AuditLogsService();
+    jest
+      .spyOn(failingAuditLogs, 'record')
+      .mockRejectedValue(new Error('audit insert failed'));
+    const failingService = new OrganizationJoinRequestsService(
+      database,
+      config,
+      failingAuditLogs,
+    );
+
+    await expect(
+      failingService.decide(ownerAuth, IDS.activeNgo, pending.request.id, {
+        decision: 'APPROVE',
+        assignedRole: 'MEMBER',
+      }),
+    ).rejects.toThrow('audit insert failed');
+
+    const [requestRow] = await db
+      .select({ status: organizationJoinRequests.status })
+      .from(organizationJoinRequests)
+      .where(eq(organizationJoinRequests.id, pending.request.id))
+      .limit(1);
+    expect(requestRow?.status).toBe('PENDING');
+
+    const membershipRows = await db
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.userId, IDS.requester),
+          eq(memberships.organizationId, IDS.activeNgo),
+          eq(memberships.status, 'ACTIVE'),
+        ),
+      );
+    expect(membershipRows).toEqual([]);
+
+    const auditRows = await db
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, pending.request.id));
+    expect(auditRows).toEqual([]);
   });
 
   it('cancels only the requester pending request', async () => {
@@ -1159,6 +1285,14 @@ async function cleanupJoinRequestIntegrationData(
   ] as const;
   const allUserIds = [...USER_IDS, ...pagerUserIds];
 
+  await db
+    .delete(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.resourceType, 'ORGANIZATION_JOIN_REQUEST'),
+        inArray(auditLogs.actorUserId, [...allUserIds]),
+      ),
+    );
   await db
     .delete(organizationJoinRequests)
     .where(inArray(organizationJoinRequests.organizationId, [...ORG_IDS]));

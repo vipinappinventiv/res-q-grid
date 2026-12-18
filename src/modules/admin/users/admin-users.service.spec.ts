@@ -16,6 +16,10 @@ import {
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import { sessions, users } from '../../../database/schema';
+import type {
+  AuditLogsService,
+  RecordAuditLogInput,
+} from '../../audit-logs/audit-logs.service';
 import {
   encodeAdminUsersCursor,
   type AdminUsersCursorScope,
@@ -320,6 +324,16 @@ describe('AdminUsersService', () => {
       expect(state.sessions[1]?.revokedAt).toBeInstanceOf(Date);
       expect(state.sessions[2]?.revokedAt).toEqual(priorRevokedAt);
       expect(state.sessions[3]?.revokedAt).toBeNull();
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: actorId,
+          action: 'USER_SUSPENDED',
+          resourceType: 'USER',
+          resourceId: targetId,
+          beforeState: { status: 'ACTIVE' },
+          afterState: { status: 'SUSPENDED' },
+        },
+      ]);
       expect(JSON.stringify(result)).not.toContain('passwordHash');
       expect(JSON.stringify(result)).not.toContain('should-never-leak');
     });
@@ -349,6 +363,35 @@ describe('AdminUsersService', () => {
       expect(result.updatedAt).toEqual(createdAt);
       expect(state.userUpdateCount).toBe(0);
       expect(state.sessions[0]?.revokedAt).toBeInstanceOf(Date);
+      expect(state.auditRecords).toEqual([]);
+    });
+
+    it('rolls back suspend when audit insertion fails', async () => {
+      const { service, state } = buildSuspendService({
+        user: {
+          id: targetId,
+          fullName: 'Ada Lovelace',
+          email: 'ada@example.com',
+          phone: '+14155552671',
+          platformRole: 'USER',
+          status: 'ACTIVE',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        sessions: [
+          { id: 'session-active-1', userId: targetId, revokedAt: null },
+        ],
+        failAuditRecord: true,
+      });
+
+      await expect(service.suspendUser(actorId, targetId)).rejects.toThrow(
+        'audit insert failed',
+      );
+      expect(state.user?.status).toBe('ACTIVE');
+      expect(state.sessions[0]?.revokedAt).toBeNull();
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('rejects self-suspension without opening a transaction', async () => {
@@ -420,6 +463,7 @@ describe('AdminUsersService', () => {
   });
 
   describe('reactivateUser', () => {
+    const actorId = '99999999-9999-4999-8999-999999999999';
     const targetId = '11111111-1111-4111-8111-111111111111';
     const createdAt = new Date('2026-12-17T10:00:00.000Z');
     const priorRevokedAt = new Date('2026-12-16T10:00:00.000Z');
@@ -448,7 +492,7 @@ describe('AdminUsersService', () => {
         ],
       });
 
-      const result = await service.reactivateUser(targetId);
+      const result = await service.reactivateUser(actorId, targetId);
 
       expect(result).toMatchObject({
         id: targetId,
@@ -461,6 +505,16 @@ describe('AdminUsersService', () => {
       expect(state.user?.status).toBe('ACTIVE');
       expect(state.userUpdateCount).toBe(1);
       expect(state.sessions[0]?.revokedAt).toEqual(priorRevokedAt);
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: actorId,
+          action: 'USER_REACTIVATED',
+          resourceType: 'USER',
+          resourceId: targetId,
+          beforeState: { status: 'SUSPENDED' },
+          afterState: { status: 'ACTIVE' },
+        },
+      ]);
       expect(JSON.stringify(result)).not.toContain('passwordHash');
       expect(JSON.stringify(result)).not.toContain('should-never-leak');
     });
@@ -482,11 +536,12 @@ describe('AdminUsersService', () => {
         sessions: [],
       });
 
-      const result = await service.reactivateUser(targetId);
+      const result = await service.reactivateUser(actorId, targetId);
 
       expect(result.status).toBe('ACTIVE');
       expect(result.updatedAt).toEqual(createdAt);
       expect(state.userUpdateCount).toBe(0);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('rejects a missing user with HTTP 404', async () => {
@@ -495,12 +550,37 @@ describe('AdminUsersService', () => {
         sessions: [],
       });
 
-      await expect(service.reactivateUser(targetId)).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
-      await expect(service.reactivateUser(targetId)).rejects.toThrow(
+      await expect(
+        service.reactivateUser(actorId, targetId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.reactivateUser(actorId, targetId)).rejects.toThrow(
         USER_NOT_FOUND_MESSAGE,
       );
+    });
+
+    it('rolls back reactivation when audit insertion fails', async () => {
+      const { service, state } = buildSuspendService({
+        user: {
+          id: targetId,
+          fullName: 'Ada Lovelace',
+          email: 'ada@example.com',
+          phone: '+14155552671',
+          platformRole: 'USER',
+          status: 'SUSPENDED',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        sessions: [],
+        failAuditRecord: true,
+      });
+
+      await expect(service.reactivateUser(actorId, targetId)).rejects.toThrow(
+        'audit insert failed',
+      );
+      expect(state.user?.status).toBe('SUSPENDED');
+      expect(state.auditRecords).toEqual([]);
     });
   });
 });
@@ -577,7 +657,7 @@ function buildService(rows: unknown[] | unknown[][]): {
   } as unknown as ConfigService<AppConfig, true>;
 
   return {
-    service: new AdminUsersService(database, config),
+    service: new AdminUsersService(database, config, createAuditLogsMock()),
     limits,
   };
 }
@@ -619,23 +699,45 @@ function omitPasswordHash(
   };
 }
 
+function createAuditLogsMock(options?: {
+  failOnRecord?: boolean;
+  records?: RecordAuditLogInput[];
+}): AuditLogsService {
+  const records = options?.records ?? [];
+  return {
+    record: jest.fn(
+      (_tx: unknown, input: RecordAuditLogInput): Promise<void> => {
+        if (options?.failOnRecord) {
+          return Promise.reject(new Error('audit insert failed'));
+        }
+        records.push(input);
+        return Promise.resolve();
+      },
+    ),
+  };
+}
+
 function buildSuspendService(input: {
   user: SuspendUserRow | undefined;
   sessions: SuspendSession[];
   failSessionRevoke?: boolean;
+  failAuditRecord?: boolean;
 }): {
   service: AdminUsersService;
   state: {
     user: SuspendUserRow | undefined;
     sessions: SuspendSession[];
     userUpdateCount: number;
+    auditRecords: RecordAuditLogInput[];
   };
   database: { db: { transaction: jest.Mock } };
 } {
+  const auditRecords: RecordAuditLogInput[] = [];
   const state = {
     user: input.user === undefined ? undefined : { ...input.user },
     sessions: input.sessions.map((session) => ({ ...session })),
     userUpdateCount: 0,
+    auditRecords,
   };
 
   const database = {
@@ -739,6 +841,10 @@ function buildSuspendService(input: {
     service: new AdminUsersService(
       database as unknown as DatabaseService,
       config,
+      createAuditLogsMock({
+        failOnRecord: input.failAuditRecord,
+        records: auditRecords,
+      }),
     ),
     state,
     database,

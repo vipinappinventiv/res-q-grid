@@ -24,6 +24,10 @@ import {
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import { organizations } from '../../../database/schema';
+import type {
+  AuditLogsService,
+  RecordAuditLogInput,
+} from '../../audit-logs/audit-logs.service';
 import {
   encodeAdminOrganizationsCursor,
   type AdminOrganizationsCursorScope,
@@ -239,6 +243,24 @@ describe('AdminOrganizationsService', () => {
       expect(state.organizationUpdateCount).toBe(1);
       expect(database.db.transaction).toHaveBeenCalledTimes(1);
       expect(state.usedForUpdate).toBe(true);
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: actorId,
+          action: 'ORGANIZATION_APPROVED',
+          resourceType: 'ORGANIZATION',
+          resourceId: organizationId,
+          beforeState: {
+            status: 'PENDING_VERIFICATION',
+            approvedAt: null,
+            approvedByUserId: null,
+          },
+          afterState: {
+            status: 'ACTIVE',
+            approvedAt: result.approvedAt?.toISOString() ?? null,
+            approvedByUserId: actorId,
+          },
+        },
+      ]);
     });
 
     it('is idempotent when ACTIVE with complete approval metadata', async () => {
@@ -269,6 +291,7 @@ describe('AdminOrganizationsService', () => {
       expect(state.organizationUpdateCount).toBe(0);
       expect(state.organization?.approvedByUserId).toBe(priorApproverId);
       expect(state.organization?.approvedAt).toEqual(priorApprovedAt);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('repairs ACTIVE organizations missing approval metadata', async () => {
@@ -295,6 +318,24 @@ describe('AdminOrganizationsService', () => {
       expect(result.approvedByUserId).toBe(actorId);
       expect(result.updatedAt.getTime()).not.toBe(createdAt.getTime());
       expect(state.organizationUpdateCount).toBe(1);
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: actorId,
+          action: 'ORGANIZATION_APPROVED',
+          resourceType: 'ORGANIZATION',
+          resourceId: organizationId,
+          beforeState: {
+            status: 'ACTIVE',
+            approvedAt: null,
+            approvedByUserId: null,
+          },
+          afterState: {
+            status: 'ACTIVE',
+            approvedAt: result.approvedAt?.toISOString() ?? null,
+            approvedByUserId: actorId,
+          },
+        },
+      ]);
     });
 
     it('preserves existing approvedAt when repairing only approvedByUserId', async () => {
@@ -387,6 +428,7 @@ describe('AdminOrganizationsService', () => {
   });
 
   describe('rejectOrganization', () => {
+    const actorId = '33333333-3333-4333-8333-333333333333';
     const organizationId = '22222222-2222-4222-8222-222222222222';
     const createdAt = new Date('2026-12-17T10:00:00.000Z');
 
@@ -407,7 +449,7 @@ describe('AdminOrganizationsService', () => {
         },
       });
 
-      const result = await service.rejectOrganization(organizationId);
+      const result = await service.rejectOrganization(actorId, organizationId);
 
       expect(result).toMatchObject({
         id: organizationId,
@@ -421,6 +463,16 @@ describe('AdminOrganizationsService', () => {
       expect(state.usedForUpdate).toBe(true);
       expect(state.organization?.approvedAt).toBeNull();
       expect(state.organization?.approvedByUserId).toBeNull();
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: actorId,
+          action: 'ORGANIZATION_REJECTED',
+          resourceType: 'ORGANIZATION',
+          resourceId: organizationId,
+          beforeState: { status: 'PENDING_VERIFICATION' },
+          afterState: { status: 'REJECTED' },
+        },
+      ]);
       expect(JSON.stringify(result)).not.toContain('rejectionReason');
       expect(JSON.stringify(result)).not.toContain('rejectedAt');
       expect(JSON.stringify(result)).not.toContain('rejectedByUserId');
@@ -444,12 +496,13 @@ describe('AdminOrganizationsService', () => {
       });
 
       await expect(
-        service.rejectOrganization(organizationId),
+        service.rejectOrganization(actorId, organizationId),
       ).rejects.toBeInstanceOf(ConflictException);
-      await expect(service.rejectOrganization(organizationId)).rejects.toThrow(
-        ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
-      );
+      await expect(
+        service.rejectOrganization(actorId, organizationId),
+      ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE);
       expect(state.organizationUpdateCount).toBe(0);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('returns 409 for already REJECTED organizations', async () => {
@@ -470,13 +523,14 @@ describe('AdminOrganizationsService', () => {
       });
 
       await expect(
-        service.rejectOrganization(organizationId),
+        service.rejectOrganization(actorId, organizationId),
       ).rejects.toBeInstanceOf(ConflictException);
-      await expect(service.rejectOrganization(organizationId)).rejects.toThrow(
-        ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
-      );
+      await expect(
+        service.rejectOrganization(actorId, organizationId),
+      ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE);
       expect(state.organizationUpdateCount).toBe(0);
       expect(state.organization?.updatedAt).toEqual(createdAt);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('returns 409 for SUSPENDED organizations', async () => {
@@ -497,27 +551,54 @@ describe('AdminOrganizationsService', () => {
       });
 
       await expect(
-        service.rejectOrganization(organizationId),
+        service.rejectOrganization(actorId, organizationId),
       ).rejects.toBeInstanceOf(ConflictException);
-      await expect(service.rejectOrganization(organizationId)).rejects.toThrow(
-        ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE,
-      );
+      await expect(
+        service.rejectOrganization(actorId, organizationId),
+      ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE);
       expect(state.organizationUpdateCount).toBe(0);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('rejects a missing organization with HTTP 404', async () => {
       const { service } = buildMutationService({ organization: undefined });
 
       await expect(
-        service.rejectOrganization(organizationId),
+        service.rejectOrganization(actorId, organizationId),
       ).rejects.toBeInstanceOf(NotFoundException);
-      await expect(service.rejectOrganization(organizationId)).rejects.toThrow(
-        ORGANIZATION_NOT_FOUND_MESSAGE,
-      );
+      await expect(
+        service.rejectOrganization(actorId, organizationId),
+      ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
+    });
+
+    it('rolls back rejection when audit insertion fails', async () => {
+      const { service, state } = buildMutationService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'PENDING_VERIFICATION',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: null,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        failAuditRecord: true,
+      });
+
+      await expect(
+        service.rejectOrganization(actorId, organizationId),
+      ).rejects.toThrow('audit insert failed');
+      expect(state.organization?.status).toBe('PENDING_VERIFICATION');
+      expect(state.auditRecords).toEqual([]);
     });
   });
 
   describe('updateOrganizationStatus', () => {
+    const actorId = '33333333-3333-4333-8333-333333333333';
     const organizationId = '22222222-2222-4222-8222-222222222222';
     const createdAt = new Date('2026-12-17T10:00:00.000Z');
     const approvedAt = new Date('2026-12-16T10:00:00.000Z');
@@ -541,6 +622,7 @@ describe('AdminOrganizationsService', () => {
       });
 
       const result = await service.updateOrganizationStatus(
+        actorId,
         organizationId,
         'SUSPEND',
       );
@@ -555,6 +637,16 @@ describe('AdminOrganizationsService', () => {
       expect(state.organizationUpdateCount).toBe(1);
       expect(database.db.transaction).toHaveBeenCalledTimes(1);
       expect(state.usedForUpdate).toBe(true);
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: actorId,
+          action: 'ORGANIZATION_SUSPENDED',
+          resourceType: 'ORGANIZATION',
+          resourceId: organizationId,
+          beforeState: { status: 'ACTIVE' },
+          afterState: { status: 'SUSPENDED' },
+        },
+      ]);
     });
 
     it('is idempotent when already SUSPENDED', async () => {
@@ -575,6 +667,7 @@ describe('AdminOrganizationsService', () => {
       });
 
       const result = await service.updateOrganizationStatus(
+        actorId,
         organizationId,
         'SUSPEND',
       );
@@ -586,6 +679,7 @@ describe('AdminOrganizationsService', () => {
         updatedAt: createdAt,
       });
       expect(state.organizationUpdateCount).toBe(0);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('reactivates a SUSPENDED organization without changing approval metadata', async () => {
@@ -606,6 +700,7 @@ describe('AdminOrganizationsService', () => {
       });
 
       const result = await service.updateOrganizationStatus(
+        actorId,
         organizationId,
         'REACTIVATE',
       );
@@ -617,6 +712,16 @@ describe('AdminOrganizationsService', () => {
       });
       expect(result.updatedAt.getTime()).not.toBe(createdAt.getTime());
       expect(state.organizationUpdateCount).toBe(1);
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: actorId,
+          action: 'ORGANIZATION_REACTIVATED',
+          resourceType: 'ORGANIZATION',
+          resourceId: organizationId,
+          beforeState: { status: 'SUSPENDED' },
+          afterState: { status: 'ACTIVE' },
+        },
+      ]);
     });
 
     it('is idempotent when already ACTIVE on REACTIVATE', async () => {
@@ -637,6 +742,7 @@ describe('AdminOrganizationsService', () => {
       });
 
       const result = await service.updateOrganizationStatus(
+        actorId,
         organizationId,
         'REACTIVATE',
       );
@@ -648,6 +754,7 @@ describe('AdminOrganizationsService', () => {
         updatedAt: createdAt,
       });
       expect(state.organizationUpdateCount).toBe(0);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it.each([
@@ -676,12 +783,13 @@ describe('AdminOrganizationsService', () => {
         });
 
         await expect(
-          service.updateOrganizationStatus(organizationId, action),
+          service.updateOrganizationStatus(actorId, organizationId, action),
         ).rejects.toBeInstanceOf(ConflictException);
         await expect(
-          service.updateOrganizationStatus(organizationId, action),
+          service.updateOrganizationStatus(actorId, organizationId, action),
         ).rejects.toThrow(message);
         expect(state.organizationUpdateCount).toBe(0);
+        expect(state.auditRecords).toEqual([]);
       },
     );
 
@@ -709,23 +817,49 @@ describe('AdminOrganizationsService', () => {
       });
 
       await expect(
-        service.updateOrganizationStatus(organizationId, action),
+        service.updateOrganizationStatus(actorId, organizationId, action),
       ).rejects.toBeInstanceOf(ConflictException);
       await expect(
-        service.updateOrganizationStatus(organizationId, action),
+        service.updateOrganizationStatus(actorId, organizationId, action),
       ).rejects.toThrow(message);
       expect(state.organizationUpdateCount).toBe(0);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('rejects a missing organization with HTTP 404', async () => {
       const { service } = buildMutationService({ organization: undefined });
 
       await expect(
-        service.updateOrganizationStatus(organizationId, 'SUSPEND'),
+        service.updateOrganizationStatus(actorId, organizationId, 'SUSPEND'),
       ).rejects.toBeInstanceOf(NotFoundException);
       await expect(
-        service.updateOrganizationStatus(organizationId, 'SUSPEND'),
+        service.updateOrganizationStatus(actorId, organizationId, 'SUSPEND'),
       ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
+    });
+
+    it('rolls back suspend when audit insertion fails', async () => {
+      const { service, state } = buildMutationService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt,
+          approvedByUserId: approverId,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        failAuditRecord: true,
+      });
+
+      await expect(
+        service.updateOrganizationStatus(actorId, organizationId, 'SUSPEND'),
+      ).rejects.toThrow('audit insert failed');
+      expect(state.organization?.status).toBe('ACTIVE');
+      expect(state.auditRecords).toEqual([]);
     });
   });
 });
@@ -787,8 +921,30 @@ function buildService(rows: unknown[]): {
   } as unknown as ConfigService<AppConfig, true>;
 
   return {
-    service: new AdminOrganizationsService(database, config),
+    service: new AdminOrganizationsService(
+      database,
+      config,
+      createAuditLogsMock(),
+    ),
     limits,
+  };
+}
+
+function createAuditLogsMock(options?: {
+  failOnRecord?: boolean;
+  records?: RecordAuditLogInput[];
+}): AuditLogsService {
+  const records = options?.records ?? [];
+  return {
+    record: jest.fn(
+      (_tx: unknown, input: RecordAuditLogInput): Promise<void> => {
+        if (options?.failOnRecord) {
+          return Promise.reject(new Error('audit insert failed'));
+        }
+        records.push(input);
+        return Promise.resolve();
+      },
+    ),
   };
 }
 
@@ -808,20 +964,24 @@ type MutationOrganizationRow = {
 
 function buildMutationService(input: {
   organization: MutationOrganizationRow | undefined;
+  failAuditRecord?: boolean;
 }): {
   service: AdminOrganizationsService;
   state: {
     organization: MutationOrganizationRow | undefined;
     organizationUpdateCount: number;
     usedForUpdate: boolean;
+    auditRecords: RecordAuditLogInput[];
   };
   database: { db: { transaction: jest.Mock } };
 } {
+  const auditRecords: RecordAuditLogInput[] = [];
   const state = {
     organization:
       input.organization === undefined ? undefined : { ...input.organization },
     organizationUpdateCount: 0,
     usedForUpdate: false,
+    auditRecords,
   };
 
   const database = {
@@ -922,6 +1082,10 @@ function buildMutationService(input: {
     service: new AdminOrganizationsService(
       database as unknown as DatabaseService,
       config,
+      createAuditLogsMock({
+        failOnRecord: input.failAuditRecord,
+        records: auditRecords,
+      }),
     ),
     state,
     database,

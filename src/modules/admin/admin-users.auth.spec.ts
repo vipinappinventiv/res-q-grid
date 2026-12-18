@@ -425,7 +425,7 @@ describe('AdminUsersController authorization', () => {
       .patch(`/admin/users/${USER_ID}/reactivate`)
       .expect(200);
 
-    expect(reactivateUser).toHaveBeenCalledWith(USER_ID);
+    expect(reactivateUser).toHaveBeenCalledWith('user-1', USER_ID);
   });
 
   it('rejects unauthenticated reactivate with HTTP 401', async () => {

@@ -17,6 +17,10 @@ import {
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
+import type {
+  AuditLogsService,
+  RecordAuditLogInput,
+} from '../../audit-logs/audit-logs.service';
 import type { AuthenticatedSessionContext } from '../../auth/session-auth.types';
 import { OrganizationJoinRequestsService } from './organization-join-requests.service';
 
@@ -272,6 +276,16 @@ describe('OrganizationJoinRequestsService', () => {
       expect(state.organizationLockCount).toBe(1);
       expect(state.membershipInsertCount).toBe(1);
       expect(state.joinRequestUpdateCount).toBe(1);
+      expect(state.auditRecords).toEqual([
+        {
+          actorUserId: ownerAuth.userId,
+          action: 'JOIN_REQUEST_APPROVED',
+          resourceType: 'ORGANIZATION_JOIN_REQUEST',
+          resourceId: 'req-1',
+          beforeState: { status: 'PENDING' },
+          afterState: { status: 'APPROVED', assignedRole: 'ADMIN' },
+        },
+      ]);
 
       jest.useRealTimers();
     });
@@ -297,7 +311,7 @@ describe('OrganizationJoinRequestsService', () => {
     });
 
     it('rejects already processed requests', async () => {
-      const { service } = buildDecideService({
+      const { service, state } = buildDecideService({
         lockedRequest: {
           id: 'req-1',
           organizationId: 'org-1',
@@ -312,6 +326,7 @@ describe('OrganizationJoinRequestsService', () => {
           decision: 'REJECT',
         }),
       ).rejects.toThrow(JOIN_REQUEST_STATE_CONFLICT_MESSAGE);
+      expect(state.auditRecords).toEqual([]);
     });
 
     it('rejects when requester already has an active membership', async () => {
@@ -367,6 +382,7 @@ describe('OrganizationJoinRequestsService', () => {
         expect(state.membershipInsertCount).toBe(0);
         expect(state.joinRequestUpdateCount).toBe(0);
         expect(state.organizationLockCount).toBe(1);
+        expect(state.auditRecords).toEqual([]);
       },
     );
 
@@ -408,10 +424,61 @@ describe('OrganizationJoinRequestsService', () => {
         expect(state.membershipInsertCount).toBe(0);
         expect(state.joinRequestUpdateCount).toBe(1);
         expect(state.organizationLockCount).toBe(0);
+        expect(state.auditRecords).toEqual([
+          {
+            actorUserId: ownerAuth.userId,
+            action: 'JOIN_REQUEST_REJECTED',
+            resourceType: 'ORGANIZATION_JOIN_REQUEST',
+            resourceId: 'req-1',
+            beforeState: { status: 'PENDING' },
+            afterState: { status: 'REJECTED' },
+          },
+        ]);
 
         jest.useRealTimers();
       },
     );
+
+    it('rolls back approve when audit insertion fails', async () => {
+      const reviewedAt = new Date('2026-12-17T10:05:00.000Z');
+      jest.useFakeTimers().setSystemTime(reviewedAt);
+
+      const { service, state } = buildDecideService({
+        lockedRequest: {
+          id: 'req-1',
+          organizationId: 'org-1',
+          userId: 'user-requester',
+          status: 'PENDING',
+        },
+        organization: { id: 'org-1', status: 'ACTIVE' },
+        approver: { id: 'mem-owner', role: 'OWNER' },
+        requesterActiveMembership: undefined,
+        updatedRequest: {
+          id: 'req-1',
+          status: 'APPROVED',
+          reviewedAt,
+          reviewNote: null,
+        },
+        createdMembership: {
+          id: 'mem-new',
+          role: 'MEMBER',
+          status: 'ACTIVE',
+        },
+        failAuditRecord: true,
+      });
+
+      await expect(
+        service.decide(ownerAuth, 'org-1', 'req-1', {
+          decision: 'APPROVE',
+          assignedRole: 'MEMBER',
+        }),
+      ).rejects.toThrow('audit insert failed');
+      expect(state.membershipInsertCount).toBe(0);
+      expect(state.joinRequestUpdateCount).toBe(0);
+      expect(state.auditRecords).toEqual([]);
+
+      jest.useRealTimers();
+    });
   });
 
   describe('cancel', () => {
@@ -554,9 +621,28 @@ function buildService(options: {
   const service = new OrganizationJoinRequestsService(
     { db } as unknown as DatabaseService,
     buildConfig(),
+    createAuditLogsMock(),
   );
 
   return { service, inserts };
+}
+
+function createAuditLogsMock(options?: {
+  failOnRecord?: boolean;
+  records?: RecordAuditLogInput[];
+}): AuditLogsService {
+  const records = options?.records ?? [];
+  return {
+    record: jest.fn(
+      (_tx: unknown, input: RecordAuditLogInput): Promise<void> => {
+        if (options?.failOnRecord) {
+          return Promise.reject(new Error('audit insert failed'));
+        }
+        records.push(input);
+        return Promise.resolve();
+      },
+    ),
+  };
 }
 
 function buildDecideService(options: {
@@ -576,19 +662,23 @@ function buildDecideService(options: {
     reviewNote: string | null;
   };
   createdMembership?: { id: string; role: string; status: string };
+  failAuditRecord?: boolean;
 }): {
   service: OrganizationJoinRequestsService;
   state: {
     membershipInsertCount: number;
     joinRequestUpdateCount: number;
     organizationLockCount: number;
+    auditRecords: RecordAuditLogInput[];
   };
 } {
   let selectCount = 0;
+  const auditRecords: RecordAuditLogInput[] = [];
   const state = {
     membershipInsertCount: 0,
     joinRequestUpdateCount: 0,
     organizationLockCount: 0,
+    auditRecords,
   };
 
   const tx = {
@@ -670,6 +760,10 @@ function buildDecideService(options: {
     service: new OrganizationJoinRequestsService(
       { db } as unknown as DatabaseService,
       buildConfig(),
+      createAuditLogsMock({
+        failOnRecord: options.failAuditRecord,
+        records: auditRecords,
+      }),
     ),
     state,
   };
@@ -721,6 +815,7 @@ function buildCancelService(options: {
     service: new OrganizationJoinRequestsService(
       { db } as unknown as DatabaseService,
       buildConfig(),
+      createAuditLogsMock(),
     ),
   };
 }

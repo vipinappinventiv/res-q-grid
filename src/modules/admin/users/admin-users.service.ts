@@ -21,6 +21,7 @@ import {
   sessions,
   users,
 } from '../../../database/schema';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import type { AdminUserStatusFilter } from '../dto/list-admin-users-query.dto';
 import {
   decodeAdminUserOrganizationsCursor,
@@ -112,6 +113,7 @@ export class AdminUsersService {
   constructor(
     private readonly database: DatabaseService,
     config: ConfigService<AppConfig, true>,
+    private readonly auditLogs: AuditLogsService,
   ) {
     this.cursorHmacSecret = config.get('SEARCH_CURSOR_HMAC_SECRET', {
       infer: true,
@@ -309,6 +311,15 @@ export class AdminUsersService {
           throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
         }
         userRow = updated;
+
+        await this.auditLogs.record(tx, {
+          actorUserId,
+          action: 'USER_SUSPENDED',
+          resourceType: 'USER',
+          resourceId: userId,
+          beforeState: { status: 'ACTIVE' },
+          afterState: { status: 'SUSPENDED' },
+        });
       }
 
       await tx
@@ -325,7 +336,10 @@ export class AdminUsersService {
    * Idempotent when already ACTIVE (no write). Does not restore revoked sessions
    * or change memberships / platformRole.
    */
-  async reactivateUser(userId: string): Promise<AdminUserListItem> {
+  async reactivateUser(
+    actorUserId: string,
+    userId: string,
+  ): Promise<AdminUserListItem> {
     return this.database.db.transaction(async (tx) => {
       const [locked] = await tx
         .select(adminUserSelect)
@@ -354,6 +368,15 @@ export class AdminUsersService {
       if (updated === undefined) {
         throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
       }
+
+      await this.auditLogs.record(tx, {
+        actorUserId,
+        action: 'USER_REACTIVATED',
+        resourceType: 'USER',
+        resourceId: userId,
+        beforeState: { status: 'SUSPENDED' },
+        afterState: { status: 'ACTIVE' },
+      });
 
       return toAdminUserListItem(updated);
     });

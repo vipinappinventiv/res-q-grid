@@ -132,12 +132,27 @@ describe('AdminOrganizationsController', () => {
     });
   });
 
-  it('rejects an organization without a request body', async () => {
+  it('rejects an organization with the authenticated actor id', async () => {
+    const actorId = '33333333-3333-4333-8333-333333333333';
     const organizationId = '22222222-2222-4222-8222-222222222222';
+    const auth = {
+      userId: actorId,
+      sessionId: 'session-1',
+      user: {
+        id: actorId,
+        fullName: 'Super Admin',
+        email: 'admin@example.com',
+        phone: '+14155550000',
+        platformRole: 'SUPER_ADMIN' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
 
-    const result = await controller.rejectOrganization(organizationId);
+    const result = await controller.rejectOrganization(auth, organizationId);
 
     expect(adminOrganizations.rejectOrganization).toHaveBeenCalledWith(
+      actorId,
       organizationId,
     );
     expect(result).toMatchObject({
@@ -149,19 +164,35 @@ describe('AdminOrganizationsController', () => {
   });
 
   it('updates organization status and sets the suspend success message', async () => {
+    const actorId = '33333333-3333-4333-8333-333333333333';
     const organizationId = '22222222-2222-4222-8222-222222222222';
+    const auth = {
+      userId: actorId,
+      sessionId: 'session-1',
+      user: {
+        id: actorId,
+        fullName: 'Super Admin',
+        email: 'admin@example.com',
+        phone: '+14155550000',
+        platformRole: 'SUPER_ADMIN' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
     const body = Object.assign(new UpdateAdminOrganizationStatusDto(), {
       action: 'SUSPEND',
     });
     const response = { locals: {} as Record<string, unknown> };
 
     const result = await controller.updateOrganizationStatus(
+      auth,
       organizationId,
       body,
       response as never,
     );
 
     expect(adminOrganizations.updateOrganizationStatus).toHaveBeenCalledWith(
+      actorId,
       organizationId,
       'SUSPEND',
     );
@@ -172,7 +203,21 @@ describe('AdminOrganizationsController', () => {
   });
 
   it('sets the reactivate success message for REACTIVATE', async () => {
+    const actorId = '33333333-3333-4333-8333-333333333333';
     const organizationId = '22222222-2222-4222-8222-222222222222';
+    const auth = {
+      userId: actorId,
+      sessionId: 'session-1',
+      user: {
+        id: actorId,
+        fullName: 'Super Admin',
+        email: 'admin@example.com',
+        phone: '+14155550000',
+        platformRole: 'SUPER_ADMIN' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
     adminOrganizations.updateOrganizationStatus.mockResolvedValueOnce({
       id: organizationId,
       name: 'ABC Restaurant',
@@ -192,11 +237,17 @@ describe('AdminOrganizationsController', () => {
     const response = { locals: {} as Record<string, unknown> };
 
     await controller.updateOrganizationStatus(
+      auth,
       organizationId,
       body,
       response as never,
     );
 
+    expect(adminOrganizations.updateOrganizationStatus).toHaveBeenCalledWith(
+      actorId,
+      organizationId,
+      'REACTIVATE',
+    );
     expect(response.locals.responseMessage).toBe(
       'Organization reactivated successfully.',
     );

@@ -320,9 +320,10 @@ export class AdminUsersController {
   })
   @ResponseMessage(ADMIN_USER_REACTIVATED_MESSAGE)
   reactivateUser(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
     @Param('userId', ParseUUIDPipe) userId: string,
   ): Promise<AdminUserListItem> {
-    return this.adminUsers.reactivateUser(userId);
+    return this.adminUsers.reactivateUser(auth.userId, userId);
   }
 
   @Get(':userId')

@@ -120,11 +120,25 @@ describe('AdminUsersController', () => {
     expect(adminUsers.suspendUser).toHaveBeenCalledWith(actorId, userId);
   });
 
-  it('reactivates a user by id', async () => {
+  it('reactivates a user with the authenticated actor id', async () => {
+    const actorId = '99999999-9999-4999-8999-999999999999';
     const userId = '11111111-1111-4111-8111-111111111111';
+    const auth = {
+      userId: actorId,
+      sessionId: 'session-1',
+      user: {
+        id: actorId,
+        fullName: 'Super Admin',
+        email: 'admin@example.com',
+        phone: '+14155550000',
+        platformRole: 'SUPER_ADMIN' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
 
-    await controller.reactivateUser(userId);
+    await controller.reactivateUser(auth, userId);
 
-    expect(adminUsers.reactivateUser).toHaveBeenCalledWith(userId);
+    expect(adminUsers.reactivateUser).toHaveBeenCalledWith(actorId, userId);
   });
 });

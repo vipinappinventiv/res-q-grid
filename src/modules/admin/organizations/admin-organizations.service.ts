@@ -24,6 +24,7 @@ import {
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
 import { organizations } from '../../../database/schema';
+import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import type {
   AdminOrganizationCapabilityFilter,
   AdminOrganizationStatusFilter,
@@ -81,6 +82,7 @@ export class AdminOrganizationsService {
   constructor(
     private readonly database: DatabaseService,
     config: ConfigService<AppConfig, true>,
+    private readonly auditLogs: AuditLogsService,
   ) {
     this.cursorHmacSecret = config.get('SEARCH_CURSOR_HMAC_SECRET', {
       infer: true,
@@ -240,6 +242,15 @@ export class AdminOrganizationsService {
         throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
       }
 
+      await this.auditLogs.record(tx, {
+        actorUserId,
+        action: 'ORGANIZATION_APPROVED',
+        resourceType: 'ORGANIZATION',
+        resourceId: organizationId,
+        beforeState: organizationApprovalSnapshot(locked),
+        afterState: organizationApprovalSnapshot(updated),
+      });
+
       return toAdminOrganizationListItem(updated);
     });
   }
@@ -249,6 +260,7 @@ export class AdminOrganizationsService {
    * and SUSPENDED organizations cannot be rejected via this path.
    */
   async rejectOrganization(
+    actorUserId: string,
     organizationId: string,
   ): Promise<AdminOrganizationListItem> {
     return this.database.db.transaction(async (tx) => {
@@ -295,6 +307,15 @@ export class AdminOrganizationsService {
         throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
       }
 
+      await this.auditLogs.record(tx, {
+        actorUserId,
+        action: 'ORGANIZATION_REJECTED',
+        resourceType: 'ORGANIZATION',
+        resourceId: organizationId,
+        beforeState: { status: 'PENDING_VERIFICATION' },
+        afterState: { status: 'REJECTED' },
+      });
+
       return toAdminOrganizationListItem(updated);
     });
   }
@@ -305,6 +326,7 @@ export class AdminOrganizationsService {
    * organization is already in the target status.
    */
   async updateOrganizationStatus(
+    actorUserId: string,
     organizationId: string,
     action: AdminOrganizationStatusAction,
   ): Promise<AdminOrganizationListItem> {
@@ -348,6 +370,15 @@ export class AdminOrganizationsService {
           throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
         }
 
+        await this.auditLogs.record(tx, {
+          actorUserId,
+          action: 'ORGANIZATION_SUSPENDED',
+          resourceType: 'ORGANIZATION',
+          resourceId: organizationId,
+          beforeState: { status: 'ACTIVE' },
+          afterState: { status: 'SUSPENDED' },
+        });
+
         return toAdminOrganizationListItem(updated);
       }
 
@@ -378,9 +409,30 @@ export class AdminOrganizationsService {
         throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
       }
 
+      await this.auditLogs.record(tx, {
+        actorUserId,
+        action: 'ORGANIZATION_REACTIVATED',
+        resourceType: 'ORGANIZATION',
+        resourceId: organizationId,
+        beforeState: { status: 'SUSPENDED' },
+        afterState: { status: 'ACTIVE' },
+      });
+
       return toAdminOrganizationListItem(updated);
     });
   }
+}
+
+function organizationApprovalSnapshot(row: {
+  status: string;
+  approvedAt: Date | null;
+  approvedByUserId: string | null;
+}): Record<string, unknown> {
+  return {
+    status: row.status,
+    approvedAt: row.approvedAt?.toISOString() ?? null,
+    approvedByUserId: row.approvedByUserId,
+  };
 }
 
 function toAdminOrganizationListItem(row: {
