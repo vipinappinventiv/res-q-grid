@@ -1,14 +1,26 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, ilike, lt, or, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNull, lt, or, type SQL } from 'drizzle-orm';
 import type { AppConfig } from '../../../config/env.validation';
 import {
   ADMIN_USERS_DEFAULT_PAGE_SIZE,
   ADMIN_USERS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-users.constants';
-import { USER_NOT_FOUND_MESSAGE } from '../../../constants/messages.constants';
+import {
+  ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
+  USER_NOT_FOUND_MESSAGE,
+} from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
-import { memberships, organizations, users } from '../../../database/schema';
+import {
+  memberships,
+  organizations,
+  sessions,
+  users,
+} from '../../../database/schema';
 import type { AdminUserStatusFilter } from '../dto/list-admin-users-query.dto';
 import {
   decodeAdminUserOrganizationsCursor,
@@ -253,6 +265,59 @@ export class AdminUsersService {
             : null,
       },
     };
+  }
+
+  /**
+   * Suspends a platform user and revokes all non-revoked sessions atomically.
+   * Idempotent when the user is already SUSPENDED; still clears any leftover
+   * active sessions. Self-suspension is rejected.
+   */
+  async suspendUser(
+    actorUserId: string,
+    userId: string,
+  ): Promise<AdminUserListItem> {
+    if (actorUserId === userId) {
+      throw new ForbiddenException(ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE);
+    }
+
+    return this.database.db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select(adminUserSelect)
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1)
+        .for('update');
+
+      if (locked === undefined) {
+        throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
+      }
+
+      const now = new Date();
+      let userRow = locked;
+
+      if (locked.status !== 'SUSPENDED') {
+        const [updated] = await tx
+          .update(users)
+          .set({
+            status: 'SUSPENDED',
+            updatedAt: now,
+          })
+          .where(eq(users.id, userId))
+          .returning(adminUserSelect);
+
+        if (updated === undefined) {
+          throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
+        }
+        userRow = updated;
+      }
+
+      await tx
+        .update(sessions)
+        .set({ revokedAt: now })
+        .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+
+      return toAdminUserListItem(userRow);
+    });
   }
 
   private async assertUserExists(userId: string): Promise<void> {

@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   INestApplication,
   NotFoundException,
   UnauthorizedException,
@@ -9,6 +10,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import {
+  ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
   SESSION_UNAUTHORIZED_MESSAGE,
   SUPER_ADMIN_FORBIDDEN_MESSAGE,
   USER_NOT_FOUND_MESSAGE,
@@ -44,6 +46,18 @@ describe('AdminUsersController authorization', () => {
     items: [],
     pagination: { limit: 20, hasMore: false, nextCursor: null },
   });
+  const suspendUser = jest.fn().mockResolvedValue({
+    id: USER_ID,
+    fullName: 'Ada Lovelace',
+    email: 'ada@example.com',
+    phone: '+14155552671',
+    platformRole: 'USER',
+    status: 'SUSPENDED',
+    otpVerifiedAt: null,
+    profilePicUrl: null,
+    createdAt: new Date('2026-12-17T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+  });
 
   beforeAll(async () => {
     const sessionAuthStub: CanActivate = {
@@ -65,7 +79,12 @@ describe('AdminUsersController authorization', () => {
         SuperAdminGuard,
         {
           provide: AdminUsersService,
-          useValue: { listUsers, getUserById, getUserOrganizations },
+          useValue: {
+            listUsers,
+            getUserById,
+            getUserOrganizations,
+            suspendUser,
+          },
         },
       ],
     })
@@ -85,6 +104,7 @@ describe('AdminUsersController authorization', () => {
     listUsers.mockClear();
     getUserById.mockClear();
     getUserOrganizations.mockClear();
+    suspendUser.mockClear();
     getUserById.mockResolvedValue({
       id: USER_ID,
       fullName: 'Ada Lovelace',
@@ -100,6 +120,18 @@ describe('AdminUsersController authorization', () => {
     getUserOrganizations.mockResolvedValue({
       items: [],
       pagination: { limit: 20, hasMore: false, nextCursor: null },
+    });
+    suspendUser.mockResolvedValue({
+      id: USER_ID,
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'SUSPENDED',
+      otpVerifiedAt: null,
+      profilePicUrl: null,
+      createdAt: new Date('2026-12-17T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-18T10:00:00.000Z'),
     });
     authContext = undefined;
   });
@@ -273,6 +305,90 @@ describe('AdminUsersController authorization', () => {
     expect(response.body).toMatchObject({
       message: USER_NOT_FOUND_MESSAGE,
       statusCode: 404,
+    });
+  });
+
+  it('allows SUPER_ADMIN to PATCH /admin/users/:userId/suspend', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/suspend`)
+      .expect(200);
+
+    expect(suspendUser).toHaveBeenCalledWith('user-1', USER_ID);
+  });
+
+  it('rejects unauthenticated suspend with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/suspend`)
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(suspendUser).not.toHaveBeenCalled();
+  });
+
+  it('rejects a normal USER on suspend with HTTP 403', async () => {
+    authContext = authFor('USER');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/suspend`)
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+      statusCode: 403,
+    });
+    expect(suspendUser).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid suspend userId UUID with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch('/admin/users/not-a-uuid/suspend')
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+    });
+    expect(String((response.body as { message?: unknown }).message)).toMatch(
+      /uuid/i,
+    );
+    expect(suspendUser).not.toHaveBeenCalled();
+  });
+
+  it('propagates HTTP 404 when suspend target is missing', async () => {
+    authContext = authFor('SUPER_ADMIN');
+    suspendUser.mockRejectedValueOnce(
+      new NotFoundException(USER_NOT_FOUND_MESSAGE),
+    );
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/suspend`)
+      .expect(404);
+
+    expect(response.body).toMatchObject({
+      message: USER_NOT_FOUND_MESSAGE,
+      statusCode: 404,
+    });
+  });
+
+  it('propagates HTTP 403 when self-suspension is rejected', async () => {
+    authContext = authFor('SUPER_ADMIN');
+    suspendUser.mockRejectedValueOnce(
+      new ForbiddenException(ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE),
+    );
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/suspend`)
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
+      statusCode: 403,
     });
   });
 });

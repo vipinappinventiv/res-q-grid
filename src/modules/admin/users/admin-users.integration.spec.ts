@@ -1,16 +1,26 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import type { AppConfig } from '../../../config/env.validation';
 import {
+  ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
   ADMIN_USERS_CURSOR_INVALID_MESSAGE,
   USER_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
-import { memberships, organizations, users } from '../../../database/schema';
+import {
+  memberships,
+  organizations,
+  sessions,
+  users,
+} from '../../../database/schema';
 import { encodeAdminUsersCursor } from './admin-users-cursor';
 import { AdminUsersService } from './admin-users.service';
 
@@ -32,6 +42,10 @@ const IDS = {
   ngoOrg: '0e222222-2222-4222-8222-222222222222',
   activeMembership: '0e333333-3333-4333-8333-333333333331',
   endedMembership: '0e333333-3333-4333-8333-333333333332',
+  activeSession: '0e444444-4444-4444-8444-444444444441',
+  secondActiveSession: '0e444444-4444-4444-8444-444444444442',
+  alreadyRevokedSession: '0e444444-4444-4444-8444-444444444443',
+  phoneMatchSession: '0e444444-4444-4444-8444-444444444444',
 } as const;
 
 const USER_IDS = [
@@ -45,6 +59,15 @@ const USER_IDS = [
 const ORGANIZATION_IDS = [IDS.restaurantOrg, IDS.ngoOrg] as const;
 
 const MEMBERSHIP_IDS = [IDS.activeMembership, IDS.endedMembership] as const;
+
+const SESSION_IDS = [
+  IDS.activeSession,
+  IDS.secondActiveSession,
+  IDS.alreadyRevokedSession,
+  IDS.phoneMatchSession,
+] as const;
+
+const PRIOR_REVOKED_AT = new Date('2026-12-16T10:00:00.000Z');
 
 describe('AdminUsersService PostgreSQL integration', () => {
   let client: Sql;
@@ -306,7 +329,128 @@ describe('AdminUsersService PostgreSQL integration', () => {
       service.getUserOrganizations('0e111111-1111-4111-8111-111111111199', {}),
     ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
   });
+
+  it('suspends a user, revokes active sessions, and preserves memberships', async () => {
+    const actorId = await resolveSuspendActorId(db);
+
+    const membershipsBefore = await db
+      .select({
+        id: memberships.id,
+        status: memberships.status,
+        endedAt: memberships.endedAt,
+      })
+      .from(memberships)
+      .where(eq(memberships.userId, IDS.activeAda));
+
+    const result = await service.suspendUser(actorId, IDS.activeAda);
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: IDS.activeAda,
+        status: 'SUSPENDED',
+        platformRole: 'USER',
+      }),
+    );
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('hash-');
+
+    const activeSessions = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(eq(sessions.userId, IDS.activeAda), isNull(sessions.revokedAt)),
+      );
+    expect(activeSessions).toEqual([]);
+
+    const revokedSessions = await db
+      .select({
+        id: sessions.id,
+        revokedAt: sessions.revokedAt,
+      })
+      .from(sessions)
+      .where(inArray(sessions.id, [...SESSION_IDS]));
+
+    const byId = new Map(revokedSessions.map((row) => [row.id, row]));
+    expect(byId.get(IDS.activeSession)?.revokedAt).toBeInstanceOf(Date);
+    expect(byId.get(IDS.secondActiveSession)?.revokedAt).toBeInstanceOf(Date);
+    expect(byId.get(IDS.alreadyRevokedSession)?.revokedAt).toEqual(
+      PRIOR_REVOKED_AT,
+    );
+    expect(byId.get(IDS.phoneMatchSession)?.revokedAt).toBeNull();
+
+    const membershipsAfter = await db
+      .select({
+        id: memberships.id,
+        status: memberships.status,
+        endedAt: memberships.endedAt,
+      })
+      .from(memberships)
+      .where(eq(memberships.userId, IDS.activeAda));
+    expect(membershipsAfter).toEqual(membershipsBefore);
+
+    const again = await service.suspendUser(actorId, IDS.activeAda);
+    expect(again.status).toBe('SUSPENDED');
+
+    await expect(service.suspendUser(actorId, actorId)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(service.suspendUser(actorId, actorId)).rejects.toThrow(
+      ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
+    );
+
+    await expect(
+      service.suspendUser(actorId, '0e111111-1111-4111-8111-111111111199'),
+    ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
+
+    const alreadySuspended = await service.suspendUser(
+      actorId,
+      IDS.suspendedBob,
+    );
+    expect(alreadySuspended.status).toBe('SUSPENDED');
+
+    await Promise.all([
+      service.suspendUser(actorId, IDS.phoneMatch),
+      service.suspendUser(actorId, IDS.phoneMatch),
+    ]);
+    const phoneMatch = await service.getUserById(IDS.phoneMatch);
+    expect(phoneMatch.status).toBe('SUSPENDED');
+    const leftoverPhoneSessions = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(eq(sessions.userId, IDS.phoneMatch), isNull(sessions.revokedAt)),
+      );
+    expect(leftoverPhoneSessions).toEqual([]);
+  });
 });
+
+async function resolveSuspendActorId(
+  db: PostgresJsDatabase<typeof schema>,
+): Promise<string> {
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.platformRole, 'SUPER_ADMIN'))
+    .limit(1);
+
+  if (existing !== undefined) {
+    return existing.id;
+  }
+
+  await db.insert(users).values({
+    id: IDS.temporarySuperAdmin,
+    fullName: `${SEARCH_TOKEN} Temporary Super Admin`,
+    email: `${SEARCH_TOKEN}.temp.super@example.com`,
+    phone: '+14155552005',
+    passwordHash: 'hash-temp-super',
+    platformRole: 'SUPER_ADMIN',
+    status: 'ACTIVE',
+    otpVerifiedAt: new Date('2026-12-17T12:00:00.000Z'),
+    createdAt: new Date('2026-12-17T07:00:00.000Z'),
+    updatedAt: new Date('2026-12-17T12:00:00.000Z'),
+  });
+
+  return IDS.temporarySuperAdmin;
+}
 
 async function seedAdminUsersIntegrationData(
   db: PostgresJsDatabase<typeof schema>,
@@ -412,11 +556,44 @@ async function seedAdminUsersIntegrationData(
       updatedAt: now,
     },
   ]);
+
+  const sessionExpiresAt = new Date('2027-01-01T00:00:00.000Z');
+  await db.insert(sessions).values([
+    {
+      id: IDS.activeSession,
+      userId: IDS.activeAda,
+      tokenHash: 'hash-active-session-ada-1',
+      expiresAt: sessionExpiresAt,
+      revokedAt: null,
+    },
+    {
+      id: IDS.secondActiveSession,
+      userId: IDS.activeAda,
+      tokenHash: 'hash-active-session-ada-2',
+      expiresAt: sessionExpiresAt,
+      revokedAt: null,
+    },
+    {
+      id: IDS.alreadyRevokedSession,
+      userId: IDS.activeAda,
+      tokenHash: 'hash-revoked-session-ada',
+      expiresAt: sessionExpiresAt,
+      revokedAt: PRIOR_REVOKED_AT,
+    },
+    {
+      id: IDS.phoneMatchSession,
+      userId: IDS.phoneMatch,
+      tokenHash: 'hash-active-session-phone',
+      expiresAt: sessionExpiresAt,
+      revokedAt: null,
+    },
+  ]);
 }
 
 async function cleanupAdminUsersIntegrationData(
   db: PostgresJsDatabase<typeof schema>,
 ): Promise<void> {
+  await db.delete(sessions).where(inArray(sessions.id, [...SESSION_IDS]));
   await db
     .delete(memberships)
     .where(inArray(memberships.id, [...MEMBERSHIP_IDS]));

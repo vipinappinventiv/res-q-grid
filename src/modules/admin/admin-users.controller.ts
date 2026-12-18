@@ -1,8 +1,11 @@
 import {
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +23,9 @@ import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
   ADMIN_USER_ORGANIZATIONS_FETCHED_MESSAGE,
   ADMIN_USER_ORGANIZATIONS_SUMMARY,
+  ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
+  ADMIN_USER_SUSPEND_SUMMARY,
+  ADMIN_USER_SUSPENDED_MESSAGE,
   ADMIN_USERS_DETAIL_FETCHED_MESSAGE,
   ADMIN_USERS_DETAIL_SUMMARY,
   ADMIN_USERS_FETCHED_MESSAGE,
@@ -28,7 +34,8 @@ import {
   SUPER_ADMIN_FORBIDDEN_MESSAGE,
   USER_NOT_FOUND_MESSAGE,
 } from '../../constants/messages.constants';
-import { SessionAuthGuard } from '../auth/session-auth.guard';
+import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
+import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { ListAdminUserOrganizationsQueryDto } from './dto/list-admin-user-organizations-query.dto';
 import { ListAdminUsersQueryDto } from './dto/list-admin-users-query.dto';
@@ -185,6 +192,73 @@ export class AdminUsersController {
     @Query() query: ListAdminUserOrganizationsQueryDto,
   ): Promise<AdminUserOrganizationsListResult> {
     return this.adminUsers.getUserOrganizations(userId, query);
+  }
+
+  @Patch(':userId/suspend')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard, SuperAdminGuard)
+  @ApiOperation({ summary: ADMIN_USER_SUSPEND_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'User suspended (or already suspended). Active sessions revoked. Memberships unchanged.',
+    schema: {
+      example: {
+        success: true,
+        message: ADMIN_USER_SUSPENDED_MESSAGE,
+        data: {
+          ...ADMIN_USER_EXAMPLE,
+          status: 'SUSPENDED',
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Caller is not a Super Admin, or attempted to suspend their own account.',
+    schema: {
+      example: {
+        success: false,
+        message: ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid userId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'No user exists for the given userId.',
+    schema: {
+      example: {
+        success: false,
+        message: USER_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ADMIN_USER_SUSPENDED_MESSAGE)
+  suspendUser(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ): Promise<AdminUserListItem> {
+    return this.adminUsers.suspendUser(auth.userId, userId);
   }
 
   @Get(':userId')

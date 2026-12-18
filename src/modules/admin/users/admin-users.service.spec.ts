@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../../../config/env.validation';
 import {
@@ -6,10 +10,12 @@ import {
   ADMIN_USERS_MAX_PAGE_SIZE,
 } from '../../../constants/admin-users.constants';
 import {
+  ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
   ADMIN_USERS_CURSOR_INVALID_MESSAGE,
   USER_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
+import { sessions, users } from '../../../database/schema';
 import {
   encodeAdminUsersCursor,
   type AdminUsersCursorScope,
@@ -261,6 +267,157 @@ describe('AdminUsersService', () => {
       service.getUserOrganizations('11111111-1111-4111-8111-111111111199', {}),
     ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
   });
+
+  describe('suspendUser', () => {
+    const actorId = '99999999-9999-4999-8999-999999999999';
+    const targetId = '11111111-1111-4111-8111-111111111111';
+    const createdAt = new Date('2026-12-17T10:00:00.000Z');
+    const priorRevokedAt = new Date('2026-12-16T10:00:00.000Z');
+
+    it('suspends an active user and revokes only active sessions', async () => {
+      const { service, state } = buildSuspendService({
+        user: {
+          id: targetId,
+          fullName: 'Ada Lovelace',
+          email: 'ada@example.com',
+          phone: '+14155552671',
+          platformRole: 'USER',
+          status: 'ACTIVE',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+          passwordHash: 'should-never-leak',
+        },
+        sessions: [
+          { id: 'session-active-1', userId: targetId, revokedAt: null },
+          { id: 'session-active-2', userId: targetId, revokedAt: null },
+          {
+            id: 'session-already-revoked',
+            userId: targetId,
+            revokedAt: priorRevokedAt,
+          },
+          { id: 'session-other-user', userId: actorId, revokedAt: null },
+        ],
+      });
+
+      const result = await service.suspendUser(actorId, targetId);
+
+      expect(result).toMatchObject({
+        id: targetId,
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'SUSPENDED',
+        otpVerifiedAt: null,
+        profilePicUrl: null,
+        createdAt,
+      });
+      expect(result.updatedAt).toBeInstanceOf(Date);
+      expect(state.user?.status).toBe('SUSPENDED');
+      expect(state.sessions[0]?.revokedAt).toBeInstanceOf(Date);
+      expect(state.sessions[1]?.revokedAt).toBeInstanceOf(Date);
+      expect(state.sessions[2]?.revokedAt).toEqual(priorRevokedAt);
+      expect(state.sessions[3]?.revokedAt).toBeNull();
+      expect(JSON.stringify(result)).not.toContain('passwordHash');
+      expect(JSON.stringify(result)).not.toContain('should-never-leak');
+    });
+
+    it('is idempotent for an already suspended user and still clears leftover sessions', async () => {
+      const { service, state } = buildSuspendService({
+        user: {
+          id: targetId,
+          fullName: 'Ada Lovelace',
+          email: 'ada@example.com',
+          phone: '+14155552671',
+          platformRole: 'USER',
+          status: 'SUSPENDED',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        sessions: [
+          { id: 'session-leftover', userId: targetId, revokedAt: null },
+        ],
+      });
+
+      const result = await service.suspendUser(actorId, targetId);
+
+      expect(result.status).toBe('SUSPENDED');
+      expect(result.updatedAt).toEqual(createdAt);
+      expect(state.userUpdateCount).toBe(0);
+      expect(state.sessions[0]?.revokedAt).toBeInstanceOf(Date);
+    });
+
+    it('rejects self-suspension without opening a transaction', async () => {
+      const { service, database } = buildSuspendService({
+        user: {
+          id: actorId,
+          fullName: 'Super Admin',
+          email: 'admin@example.com',
+          phone: '+14155550000',
+          platformRole: 'SUPER_ADMIN',
+          status: 'ACTIVE',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        sessions: [],
+      });
+
+      await expect(service.suspendUser(actorId, actorId)).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(service.suspendUser(actorId, actorId)).rejects.toThrow(
+        ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
+      );
+      expect(database.db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing user with HTTP 404', async () => {
+      const { service } = buildSuspendService({
+        user: undefined,
+        sessions: [],
+      });
+
+      await expect(
+        service.suspendUser(actorId, targetId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.suspendUser(actorId, targetId)).rejects.toThrow(
+        USER_NOT_FOUND_MESSAGE,
+      );
+    });
+
+    it('rolls back when session revocation fails', async () => {
+      const { service, state } = buildSuspendService({
+        user: {
+          id: targetId,
+          fullName: 'Ada Lovelace',
+          email: 'ada@example.com',
+          phone: '+14155552671',
+          platformRole: 'USER',
+          status: 'ACTIVE',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        sessions: [
+          { id: 'session-active-1', userId: targetId, revokedAt: null },
+        ],
+        failSessionRevoke: true,
+      });
+
+      await expect(service.suspendUser(actorId, targetId)).rejects.toThrow(
+        'session revoke failed',
+      );
+      expect(state.user?.status).toBe('ACTIVE');
+      expect(state.sessions[0]?.revokedAt).toBeNull();
+    });
+  });
 });
 
 function listRow(index: number) {
@@ -337,5 +494,168 @@ function buildService(rows: unknown[] | unknown[][]): {
   return {
     service: new AdminUsersService(database, config),
     limits,
+  };
+}
+
+type SuspendSession = {
+  id: string;
+  userId: string;
+  revokedAt: Date | null;
+};
+
+type SuspendUserRow = {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  platformRole: 'USER' | 'SUPER_ADMIN';
+  status: 'ACTIVE' | 'SUSPENDED';
+  otpVerifiedAt: Date | null;
+  profilePicUrl: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  passwordHash?: string;
+};
+
+function omitPasswordHash(
+  user: SuspendUserRow,
+): Omit<SuspendUserRow, 'passwordHash'> {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    phone: user.phone,
+    platformRole: user.platformRole,
+    status: user.status,
+    otpVerifiedAt: user.otpVerifiedAt,
+    profilePicUrl: user.profilePicUrl,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
+
+function buildSuspendService(input: {
+  user: SuspendUserRow | undefined;
+  sessions: SuspendSession[];
+  failSessionRevoke?: boolean;
+}): {
+  service: AdminUsersService;
+  state: {
+    user: SuspendUserRow | undefined;
+    sessions: SuspendSession[];
+    userUpdateCount: number;
+  };
+  database: { db: { transaction: jest.Mock } };
+} {
+  const state = {
+    user: input.user === undefined ? undefined : { ...input.user },
+    sessions: input.sessions.map((session) => ({ ...session })),
+    userUpdateCount: 0,
+  };
+
+  const database = {
+    db: {
+      transaction: jest.fn(
+        async (
+          callback: (tx: {
+            select: jest.Mock;
+            update: jest.Mock;
+          }) => Promise<unknown>,
+        ) => {
+          const snapshot = {
+            user: state.user === undefined ? undefined : { ...state.user },
+            sessions: state.sessions.map((session) => ({ ...session })),
+            userUpdateCount: state.userUpdateCount,
+          };
+
+          const tx = {
+            select: jest.fn(() => ({
+              from: jest.fn(() => ({
+                where: jest.fn(() => ({
+                  limit: jest.fn(() => ({
+                    for: jest.fn(() =>
+                      Promise.resolve(
+                        state.user === undefined
+                          ? []
+                          : [omitPasswordHash(state.user)],
+                      ),
+                    ),
+                  })),
+                })),
+              })),
+            })),
+            update: jest.fn((table: unknown) => ({
+              set: jest.fn((values: Record<string, unknown>) => ({
+                where: jest.fn(() => {
+                  if (table === users) {
+                    if (state.user === undefined) {
+                      return {
+                        returning: jest.fn(() => Promise.resolve([])),
+                      };
+                    }
+                    state.userUpdateCount += 1;
+                    state.user = {
+                      ...state.user,
+                      status: values.status as SuspendUserRow['status'],
+                      updatedAt: values.updatedAt as Date,
+                    };
+                    return {
+                      returning: jest.fn(() =>
+                        Promise.resolve([omitPasswordHash(state.user!)]),
+                      ),
+                    };
+                  }
+
+                  if (table === sessions) {
+                    if (input.failSessionRevoke) {
+                      throw new Error('session revoke failed');
+                    }
+                    const revokedAt = values.revokedAt as Date;
+                    for (const session of state.sessions) {
+                      if (
+                        session.userId === state.user?.id &&
+                        session.revokedAt === null
+                      ) {
+                        session.revokedAt = revokedAt;
+                      }
+                    }
+                    return Promise.resolve(undefined);
+                  }
+
+                  return Promise.resolve(undefined);
+                }),
+              })),
+            })),
+          };
+
+          try {
+            return await callback(tx);
+          } catch (error) {
+            state.user = snapshot.user;
+            state.sessions = snapshot.sessions;
+            state.userUpdateCount = snapshot.userUpdateCount;
+            throw error;
+          }
+        },
+      ),
+    },
+  };
+
+  const config = {
+    get: (key: keyof AppConfig) => {
+      if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+        return CURSOR_SECRET;
+      }
+      throw new Error(`Unexpected config key ${String(key)}`);
+    },
+  } as unknown as ConfigService<AppConfig, true>;
+
+  return {
+    service: new AdminUsersService(
+      database as unknown as DatabaseService,
+      config,
+    ),
+    state,
+    database,
   };
 }

@@ -258,3 +258,11 @@ export const ADMIN_USER_ORGANIZATIONS_FETCHED_MESSAGE =
 
 export const ADMIN_USER_ORGANIZATIONS_CURSOR_INVALID_MESSAGE =
   'Invalid or expired admin user organizations cursor.';
+
+export const ADMIN_USER_SUSPEND_SUMMARY =
+  'Suspend a platform user (Super Admin)';
+
+export const ADMIN_USER_SUSPENDED_MESSAGE = 'User suspended successfully.';
+
+export const ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE =
+  'You cannot suspend your own account.';

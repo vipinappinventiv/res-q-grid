@@ -8,6 +8,7 @@ describe('AdminUsersController', () => {
     listUsers: jest.Mock;
     getUserById: jest.Mock;
     getUserOrganizations: jest.Mock;
+    suspendUser: jest.Mock;
   };
   let controller: AdminUsersController;
 
@@ -32,6 +33,18 @@ describe('AdminUsersController', () => {
       getUserOrganizations: jest.fn().mockResolvedValue({
         items: [],
         pagination: { limit: 20, hasMore: false, nextCursor: null },
+      }),
+      suspendUser: jest.fn().mockResolvedValue({
+        id: '11111111-1111-4111-8111-111111111111',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'SUSPENDED',
+        otpVerifiedAt: null,
+        profilePicUrl: null,
+        createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-18T10:00:00.000Z'),
       }),
     };
     controller = new AdminUsersController(
@@ -70,5 +83,27 @@ describe('AdminUsersController', () => {
     await controller.getUserOrganizations(userId, query);
 
     expect(adminUsers.getUserOrganizations).toHaveBeenCalledWith(userId, query);
+  });
+
+  it('suspends a user with the authenticated actor id', async () => {
+    const actorId = '99999999-9999-4999-8999-999999999999';
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const auth = {
+      userId: actorId,
+      sessionId: 'session-1',
+      user: {
+        id: actorId,
+        fullName: 'Super Admin',
+        email: 'admin@example.com',
+        phone: '+14155550000',
+        platformRole: 'SUPER_ADMIN' as const,
+        status: 'ACTIVE' as const,
+        otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    };
+
+    await controller.suspendUser(auth, userId);
+
+    expect(adminUsers.suspendUser).toHaveBeenCalledWith(actorId, userId);
   });
 });
