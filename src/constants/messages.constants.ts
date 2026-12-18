@@ -169,6 +169,9 @@ export const ORGANIZATION_DETAIL_SUCCESS_MESSAGE =
 export const ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE =
   'You do not have permission to manage this organization location.';
 
+export const ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE =
+  'Locations cannot be created for suspended or rejected organizations.';
+
 export const SEARCH_CURSOR_INVALID_MESSAGE =
   'Invalid or expired search cursor.';
 

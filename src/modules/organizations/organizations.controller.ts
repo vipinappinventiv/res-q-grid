@@ -13,6 +13,7 @@ import {
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -34,6 +35,7 @@ import {
   ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
   ORGANIZATION_DETAIL_SUMMARY,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
   ORGANIZATION_TYPES_SUMMARY,
@@ -469,6 +471,17 @@ export class OrganizationsController {
       example: {
         success: false,
         message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization status does not allow location creation (SUSPENDED or REJECTED).',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE,
         errors: [],
       },
     },

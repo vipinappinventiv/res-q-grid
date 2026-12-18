@@ -1,10 +1,12 @@
 import {
+  ConflictException,
   ForbiddenException,
   HttpStatus,
   NotFoundException,
 } from '@nestjs/common';
 import {
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../constants/messages.constants';
 import { geographyPointFromCoordinates } from '../../database/geography-point';
@@ -368,98 +370,131 @@ describe('OrganizationsService', () => {
     };
 
     let organizationExists: boolean;
-    let membership: { role: string; status: 'ACTIVE' | 'INACTIVE' } | undefined;
+    let organizationStatus:
+      'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'REJECTED';
+    let membership: { role: string } | undefined;
     let existingPrimaryId: string | undefined;
     let locationInsertShouldFail: boolean;
     let locationInsertValues: Record<string, unknown> | undefined;
     let locationReturningSelection: Record<string, unknown> | undefined;
     let locationRows: Array<Record<string, unknown>>;
     let organizationUpdates: number;
+    let organizationLockCount: number;
     let service: OrganizationsService;
 
     beforeEach(() => {
       organizationExists = true;
-      membership = { role: 'OWNER', status: 'ACTIVE' };
+      organizationStatus = 'ACTIVE';
+      membership = { role: 'OWNER' };
       existingPrimaryId = undefined;
       locationInsertShouldFail = false;
       locationInsertValues = undefined;
       locationReturningSelection = undefined;
       locationRows = [];
       organizationUpdates = 0;
+      organizationLockCount = 0;
 
-      const database = {
-        db: {
-          select: jest.fn(() => ({
-            from: jest.fn((table: unknown) => ({
-              where: jest.fn(() => ({
-                limit: jest.fn(() => {
-                  if (table === organizations) {
-                    return Promise.resolve(
-                      organizationExists ? [{ id: organizationId }] : [],
-                    );
-                  }
+      const createSelect = () => ({
+        from: jest.fn((table: unknown) => ({
+          where: jest.fn(() => {
+            const limitResult = () => {
+              if (table === organizations) {
+                return organizationExists
+                  ? [{ id: organizationId, status: organizationStatus }]
+                  : [];
+              }
 
-                  if (table === memberships) {
-                    return Promise.resolve(
-                      membership === undefined ? [] : [membership],
-                    );
-                  }
+              if (table === memberships) {
+                return membership === undefined ? [] : [membership];
+              }
 
-                  if (table === organizationLocations) {
-                    return Promise.resolve(
-                      existingPrimaryId === undefined
-                        ? []
-                        : [{ id: existingPrimaryId }],
-                    );
-                  }
+              if (table === organizationLocations) {
+                return existingPrimaryId === undefined
+                  ? []
+                  : [{ id: existingPrimaryId }];
+              }
 
-                  return Promise.resolve([]);
-                }),
-              })),
-            })),
-          })),
-          insert: jest.fn((table: unknown) => ({
-            values: jest.fn((values: Record<string, unknown>) => ({
-              returning: jest.fn((selection: Record<string, unknown>) => {
-                if (table !== organizationLocations) {
-                  return Promise.reject(new Error('unexpected insert table'));
-                }
+              return [];
+            };
 
-                if (locationInsertShouldFail) {
-                  return Promise.reject(new Error('location insert failed'));
-                }
-
-                locationInsertValues = values;
-                locationReturningSelection = selection;
-                const created = {
-                  id: 'location-1',
-                  organizationId: values.organizationId,
-                  name: values.name,
-                  addressLine1: values.addressLine1,
-                  addressLine2: values.addressLine2 ?? null,
-                  city: values.city,
-                  state: values.state,
-                  postalCode: values.postalCode,
-                  country: values.country,
-                  latitude: locationDto.latitude,
-                  longitude: locationDto.longitude,
-                  isPrimary: values.isPrimary,
-                  status: values.status,
-                  createdAt: new Date('2026-12-12T10:00:00.000Z'),
-                };
-                locationRows.push(created);
-                return Promise.resolve([created]);
-              }),
-            })),
-          })),
-          update: jest.fn(() => {
-            organizationUpdates += 1;
             return {
-              set: jest.fn(() => ({
-                where: jest.fn(() => Promise.resolve(undefined)),
+              limit: jest.fn(() => ({
+                for: jest.fn((mode: string) => {
+                  if (mode === 'update' && table === organizations) {
+                    organizationLockCount += 1;
+                  }
+                  return Promise.resolve(limitResult());
+                }),
+                then: (
+                  onfulfilled?: (value: unknown) => unknown,
+                  onrejected?: (reason: unknown) => unknown,
+                ) =>
+                  Promise.resolve(limitResult()).then(onfulfilled, onrejected),
               })),
             };
           }),
+        })),
+      });
+
+      const tx = {
+        select: jest.fn(() => createSelect()),
+        insert: jest.fn((table: unknown) => ({
+          values: jest.fn((values: Record<string, unknown>) => ({
+            returning: jest.fn((selection: Record<string, unknown>) => {
+              if (table !== organizationLocations) {
+                return Promise.reject(new Error('unexpected insert table'));
+              }
+
+              if (locationInsertShouldFail) {
+                return Promise.reject(new Error('location insert failed'));
+              }
+
+              locationInsertValues = values;
+              locationReturningSelection = selection;
+              const created = {
+                id: 'location-1',
+                organizationId: values.organizationId,
+                name: values.name,
+                addressLine1: values.addressLine1,
+                addressLine2: values.addressLine2 ?? null,
+                city: values.city,
+                state: values.state,
+                postalCode: values.postalCode,
+                country: values.country,
+                latitude: locationDto.latitude,
+                longitude: locationDto.longitude,
+                isPrimary: values.isPrimary,
+                status: values.status,
+                createdAt: new Date('2026-12-12T10:00:00.000Z'),
+              };
+              locationRows.push(created);
+              return Promise.resolve([created]);
+            }),
+          })),
+        })),
+        update: jest.fn(() => {
+          organizationUpdates += 1;
+          return {
+            set: jest.fn(() => ({
+              where: jest.fn(() => Promise.resolve(undefined)),
+            })),
+          };
+        }),
+      };
+
+      const database = {
+        db: {
+          transaction: jest.fn(
+            async (callback: (executor: typeof tx) => unknown) => {
+              const snapshot = locationRows.length;
+              try {
+                return await callback(tx);
+              } catch (error) {
+                locationRows.length = snapshot;
+                throw error;
+              }
+            },
+          ),
         },
       };
 
@@ -471,7 +506,7 @@ describe('OrganizationsService', () => {
     it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'] as const)(
       'allows %s to create a location',
       async (role) => {
-        membership = { role, status: 'ACTIVE' };
+        membership = { role };
 
         const result = await service.createLocation(
           auth,
@@ -490,8 +525,51 @@ describe('OrganizationsService', () => {
         });
         expect(locationInsertValues?.organizationId).toBe(organizationId);
         expect(organizationUpdates).toBe(0);
+        expect(organizationLockCount).toBe(1);
       },
     );
+
+    it.each(['ACTIVE', 'PENDING_VERIFICATION'] as const)(
+      'allows location creation when organization is %s',
+      async (status) => {
+        organizationStatus = status;
+
+        const result = await service.createLocation(
+          auth,
+          organizationId,
+          locationDto,
+        );
+
+        expect(result.location.id).toBe('location-1');
+        expect(locationRows).toHaveLength(1);
+        expect(organizationLockCount).toBe(1);
+      },
+    );
+
+    it.each(['SUSPENDED', 'REJECTED'] as const)(
+      'rejects location creation with 409 when organization is %s',
+      async (status) => {
+        organizationStatus = status;
+
+        await expect(
+          service.createLocation(auth, organizationId, locationDto),
+        ).rejects.toMatchObject({
+          message: ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE,
+          status: HttpStatus.CONFLICT,
+        });
+        expect(locationRows).toHaveLength(0);
+        expect(organizationLockCount).toBe(1);
+      },
+    );
+
+    it('rejects SUSPENDED with ConflictException before inserting', async () => {
+      organizationStatus = 'SUSPENDED';
+
+      await expect(
+        service.createLocation(auth, organizationId, locationDto),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(locationRows).toHaveLength(0);
+    });
 
     it('stores PostGIS coordinates with longitude before latitude', async () => {
       await service.createLocation(auth, organizationId, locationDto);
@@ -542,7 +620,7 @@ describe('OrganizationsService', () => {
     });
 
     it('rejects MEMBER role', async () => {
-      membership = { role: 'MEMBER', status: 'ACTIVE' };
+      membership = { role: 'MEMBER' };
 
       await expect(
         service.createLocation(auth, organizationId, locationDto),
@@ -551,6 +629,18 @@ describe('OrganizationsService', () => {
         status: HttpStatus.FORBIDDEN,
       });
       expect(locationRows).toHaveLength(0);
+    });
+
+    it('rejects MEMBER before checking organization status', async () => {
+      membership = { role: 'MEMBER' };
+      organizationStatus = 'SUSPENDED';
+
+      await expect(
+        service.createLocation(auth, organizationId, locationDto),
+      ).rejects.toMatchObject({
+        message: ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+        status: HttpStatus.FORBIDDEN,
+      });
     });
 
     it('rejects inactive memberships', async () => {
@@ -600,7 +690,7 @@ describe('OrganizationsService', () => {
     });
 
     it('rejects forbidden roles with ForbiddenException', async () => {
-      membership = { role: 'MEMBER', status: 'ACTIVE' };
+      membership = { role: 'MEMBER' };
 
       await expect(
         service.createLocation(auth, organizationId, locationDto),
@@ -686,29 +776,35 @@ describe('OrganizationsService', () => {
               where: jest.fn(() => {
                 if (table === organizations) {
                   return {
-                    limit: jest.fn(async () =>
-                      organizationRow === undefined ? [] : [organizationRow],
+                    limit: jest.fn(() =>
+                      Promise.resolve(
+                        organizationRow === undefined ? [] : [organizationRow],
+                      ),
                     ),
                   };
                 }
 
                 if (table === memberships) {
                   return {
-                    limit: jest.fn(async () =>
-                      membershipId === undefined ? [] : [{ id: membershipId }],
+                    limit: jest.fn(() =>
+                      Promise.resolve(
+                        membershipId === undefined
+                          ? []
+                          : [{ id: membershipId }],
+                      ),
                     ),
                   };
                 }
 
                 if (table === organizationLocations) {
                   return {
-                    orderBy: jest.fn(async () => activeLocations),
+                    orderBy: jest.fn(() => Promise.resolve(activeLocations)),
                   };
                 }
 
                 return {
-                  limit: jest.fn(async () => []),
-                  orderBy: jest.fn(async () => []),
+                  limit: jest.fn(() => Promise.resolve([])),
+                  orderBy: jest.fn(() => Promise.resolve([])),
                 };
               }),
             })),
