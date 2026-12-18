@@ -1,0 +1,199 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { and, desc, eq, ilike, lt, or, type SQL } from 'drizzle-orm';
+import type { AppConfig } from '../../../config/env.validation';
+import {
+  ADMIN_ORGANIZATIONS_DEFAULT_PAGE_SIZE,
+  ADMIN_ORGANIZATIONS_MAX_PAGE_SIZE,
+} from '../../../constants/admin-organizations.constants';
+import { DatabaseService } from '../../../database/database.service';
+import { organizations } from '../../../database/schema';
+import type {
+  AdminOrganizationCapabilityFilter,
+  AdminOrganizationStatusFilter,
+  AdminOrganizationTypeFilter,
+} from '../dto/list-admin-organizations-query.dto';
+import {
+  decodeAdminOrganizationsCursor,
+  encodeAdminOrganizationsCursor,
+  type AdminOrganizationsCursorScope,
+} from './admin-organizations-cursor';
+
+export interface AdminOrganizationListItem {
+  id: string;
+  name: string;
+  type: (typeof organizations.$inferSelect)['type'];
+  capability: (typeof organizations.$inferSelect)['capability'];
+  status: (typeof organizations.$inferSelect)['status'];
+  registrationNumber: string | null;
+  createdByUserId: string;
+  approvedAt: Date | null;
+  approvedByUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AdminOrganizationsListResult {
+  items: AdminOrganizationListItem[];
+  pagination: {
+    limit: number;
+    hasMore: boolean;
+    nextCursor: string | null;
+  };
+}
+
+/** Safe column projection for Super Admin organization list. */
+const adminOrganizationSelect = {
+  id: organizations.id,
+  name: organizations.name,
+  type: organizations.type,
+  capability: organizations.capability,
+  status: organizations.status,
+  registrationNumber: organizations.registrationNumber,
+  createdByUserId: organizations.createdByUserId,
+  approvedAt: organizations.approvedAt,
+  approvedByUserId: organizations.approvedByUserId,
+  createdAt: organizations.createdAt,
+  updatedAt: organizations.updatedAt,
+} as const;
+
+@Injectable()
+export class AdminOrganizationsService {
+  private readonly cursorHmacSecret: string;
+
+  constructor(
+    private readonly database: DatabaseService,
+    config: ConfigService<AppConfig, true>,
+  ) {
+    this.cursorHmacSecret = config.get('SEARCH_CURSOR_HMAC_SECRET', {
+      infer: true,
+    });
+  }
+
+  async listOrganizations(query: {
+    q?: string;
+    type?: AdminOrganizationTypeFilter;
+    capability?: AdminOrganizationCapabilityFilter;
+    status?: AdminOrganizationStatusFilter;
+    limit?: number;
+    cursor?: string;
+  }): Promise<AdminOrganizationsListResult> {
+    const limit = resolvePageSize(query.limit);
+    const searchQuery = normalizeSearchQuery(query.q);
+    const scope: AdminOrganizationsCursorScope = {
+      q: searchQuery,
+      type: query.type ?? null,
+      capability: query.capability ?? null,
+      status: query.status ?? null,
+    };
+    const cursor = query.cursor
+      ? decodeAdminOrganizationsCursor({
+          cursor: query.cursor,
+          scope,
+          hmacSecret: this.cursorHmacSecret,
+        })
+      : null;
+
+    const filters: SQL[] = [];
+    if (query.type !== undefined) {
+      filters.push(eq(organizations.type, query.type));
+    }
+    if (query.capability !== undefined) {
+      filters.push(eq(organizations.capability, query.capability));
+    }
+    if (query.status !== undefined) {
+      filters.push(eq(organizations.status, query.status));
+    }
+    if (searchQuery !== null) {
+      filters.push(
+        ilike(organizations.name, `%${escapeIlikePattern(searchQuery)}%`),
+      );
+    }
+    if (cursor !== null) {
+      filters.push(
+        or(
+          lt(organizations.createdAt, cursor.createdAt),
+          and(
+            eq(organizations.createdAt, cursor.createdAt),
+            lt(organizations.id, cursor.id),
+          ),
+        )!,
+      );
+    }
+
+    const rows = await this.database.db
+      .select(adminOrganizationSelect)
+      .from(organizations)
+      .where(filters.length > 0 ? and(...filters) : undefined)
+      .orderBy(desc(organizations.createdAt), desc(organizations.id))
+      .limit(limit + 1);
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const last = pageRows[pageRows.length - 1];
+
+    return {
+      items: pageRows.map(toAdminOrganizationListItem),
+      pagination: {
+        limit,
+        hasMore,
+        nextCursor:
+          hasMore && last
+            ? encodeAdminOrganizationsCursor({
+                scope,
+                createdAt: last.createdAt,
+                id: last.id,
+                hmacSecret: this.cursorHmacSecret,
+              })
+            : null,
+      },
+    };
+  }
+}
+
+function toAdminOrganizationListItem(row: {
+  id: string;
+  name: string;
+  type: AdminOrganizationListItem['type'];
+  capability: AdminOrganizationListItem['capability'];
+  status: AdminOrganizationListItem['status'];
+  registrationNumber: string | null;
+  createdByUserId: string;
+  approvedAt: Date | null;
+  approvedByUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): AdminOrganizationListItem {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    capability: row.capability,
+    status: row.status,
+    registrationNumber: row.registrationNumber,
+    createdByUserId: row.createdByUserId,
+    approvedAt: row.approvedAt,
+    approvedByUserId: row.approvedByUserId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function resolvePageSize(limit: number | undefined): number {
+  if (limit === undefined || !Number.isInteger(limit) || limit < 1) {
+    return ADMIN_ORGANIZATIONS_DEFAULT_PAGE_SIZE;
+  }
+  return Math.min(limit, ADMIN_ORGANIZATIONS_MAX_PAGE_SIZE);
+}
+
+function normalizeSearchQuery(q: string | undefined): string | null {
+  if (q === undefined) {
+    return null;
+  }
+  const trimmed = q.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function escapeIlikePattern(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+}

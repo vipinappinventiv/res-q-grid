@@ -271,3 +271,12 @@ export const ADMIN_USER_REACTIVATE_SUMMARY =
   'Reactivate a suspended platform user (Super Admin)';
 
 export const ADMIN_USER_REACTIVATED_MESSAGE = 'User reactivated successfully.';
+
+export const ADMIN_ORGANIZATIONS_LIST_SUMMARY =
+  'List platform organizations for Super Admin';
+
+export const ADMIN_ORGANIZATIONS_FETCHED_MESSAGE =
+  'Organizations fetched successfully.';
+
+export const ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE =
+  'Invalid or expired admin organizations cursor.';

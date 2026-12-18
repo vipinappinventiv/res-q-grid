@@ -1,0 +1,260 @@
+import { BadRequestException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { inArray } from 'drizzle-orm';
+import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import postgres, { type Sql } from 'postgres';
+import type { AppConfig } from '../../../config/env.validation';
+import { ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
+import type { DatabaseService } from '../../../database/database.service';
+import * as schema from '../../../database/schema';
+import { organizations, users } from '../../../database/schema';
+import { encodeAdminOrganizationsCursor } from './admin-organizations-cursor';
+import { AdminOrganizationsService } from './admin-organizations.service';
+
+const DATABASE_URL =
+  process.env.DATABASE_URL ??
+  'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
+const CURSOR_SECRET = 'test-only-search-cursor-hmac-secret!!';
+
+/** Isolates this suite from other orgs already present in the shared database. */
+const SEARCH_TOKEN = 'rqgadminorglist';
+
+const IDS = {
+  creator: '0f111111-1111-4111-8111-111111111111',
+  restaurantPending: '0f222222-2222-4222-8222-222222222221',
+  ngoActive: '0f222222-2222-4222-8222-222222222222',
+  householdActive: '0f222222-2222-4222-8222-222222222223',
+  transportSuspended: '0f222222-2222-4222-8222-222222222224',
+  restaurantRejected: '0f222222-2222-4222-8222-222222222225',
+} as const;
+
+const USER_IDS = [IDS.creator] as const;
+const ORGANIZATION_IDS = [
+  IDS.restaurantPending,
+  IDS.ngoActive,
+  IDS.householdActive,
+  IDS.transportSuspended,
+  IDS.restaurantRejected,
+] as const;
+
+describe('AdminOrganizationsService PostgreSQL integration', () => {
+  let client: Sql;
+  let db: PostgresJsDatabase<typeof schema>;
+  let service: AdminOrganizationsService;
+
+  beforeAll(async () => {
+    client = postgres(DATABASE_URL, { max: 10 });
+    db = drizzle(client, { schema });
+
+    await client`SELECT 1`;
+
+    const database = { db } as unknown as DatabaseService;
+    const config = {
+      get: (key: keyof AppConfig) => {
+        if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+          return CURSOR_SECRET;
+        }
+        throw new Error(`Unexpected config key ${String(key)}`);
+      },
+    } as unknown as ConfigService<AppConfig, true>;
+
+    service = new AdminOrganizationsService(database, config);
+
+    await cleanupAdminOrganizationsIntegrationData(db);
+    await seedAdminOrganizationsIntegrationData(db);
+  }, 60_000);
+
+  afterAll(async () => {
+    if (db) {
+      await cleanupAdminOrganizationsIntegrationData(db);
+    }
+    if (client) {
+      await client.end({ timeout: 5 });
+    }
+  }, 60_000);
+
+  it('searches by organization name', async () => {
+    const result = await service.listOrganizations({
+      q: `${SEARCH_TOKEN} Restaurant Pending`,
+    });
+    expect(result.items.map((item) => item.id)).toEqual([
+      IDS.restaurantPending,
+    ]);
+  });
+
+  it('filters by type, capability, and status including HOUSEHOLD', async () => {
+    const byType = await service.listOrganizations({
+      q: SEARCH_TOKEN,
+      type: 'HOUSEHOLD',
+    });
+    expect(byType.items.map((item) => item.id)).toEqual([IDS.householdActive]);
+
+    const byCapability = await service.listOrganizations({
+      q: SEARCH_TOKEN,
+      capability: 'TRANSPORT',
+    });
+    expect(byCapability.items.map((item) => item.id)).toEqual([
+      IDS.transportSuspended,
+    ]);
+
+    const byStatus = await service.listOrganizations({
+      q: SEARCH_TOKEN,
+      status: 'REJECTED',
+    });
+    expect(byStatus.items.map((item) => item.id)).toEqual([
+      IDS.restaurantRejected,
+    ]);
+  });
+
+  it('includes all four statuses when no status filter is applied', async () => {
+    const result = await service.listOrganizations({ q: SEARCH_TOKEN });
+    const statuses = new Set(result.items.map((item) => item.status));
+    expect(statuses).toEqual(
+      new Set(['PENDING_VERIFICATION', 'ACTIVE', 'REJECTED', 'SUSPENDED']),
+    );
+    expect(result.items.some((item) => item.type === 'HOUSEHOLD')).toBe(true);
+  });
+
+  it('combines filters and paginates with cursors', async () => {
+    const firstPage = await service.listOrganizations({
+      q: SEARCH_TOKEN,
+      capability: 'DONATE',
+      limit: 2,
+    });
+    expect(firstPage.items).toHaveLength(2);
+    expect(firstPage.pagination.hasMore).toBe(true);
+    expect(firstPage.pagination.nextCursor).toEqual(expect.any(String));
+
+    const secondPage = await service.listOrganizations({
+      q: SEARCH_TOKEN,
+      capability: 'DONATE',
+      limit: 2,
+      cursor: firstPage.pagination.nextCursor ?? undefined,
+    });
+    expect(secondPage.items.length).toBeGreaterThan(0);
+    const firstIds = new Set(firstPage.items.map((item) => item.id));
+    expect(secondPage.items.every((item) => !firstIds.has(item.id))).toBe(true);
+
+    await expect(
+      service.listOrganizations({ q: SEARCH_TOKEN, cursor: 'broken.cursor' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const anchor = firstPage.items[0];
+    expect(anchor).toBeDefined();
+    const mismatched = encodeAdminOrganizationsCursor({
+      scope: {
+        q: SEARCH_TOKEN,
+        type: null,
+        capability: 'DONATE',
+        status: 'ACTIVE',
+      },
+      createdAt: anchor.createdAt,
+      id: anchor.id,
+      hmacSecret: CURSOR_SECRET,
+    });
+    await expect(
+      service.listOrganizations({
+        q: SEARCH_TOKEN,
+        capability: 'DONATE',
+        cursor: mismatched,
+      }),
+    ).rejects.toThrow(ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE);
+  });
+
+  it('never returns passwordHash and supports empty results', async () => {
+    const result = await service.listOrganizations({ q: SEARCH_TOKEN });
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('hash-');
+
+    const empty = await service.listOrganizations({
+      q: `${SEARCH_TOKEN}-missing-zzzz`,
+    });
+    expect(empty).toEqual({
+      items: [],
+      pagination: { limit: 20, hasMore: false, nextCursor: null },
+    });
+  });
+});
+
+async function seedAdminOrganizationsIntegrationData(
+  db: PostgresJsDatabase<typeof schema>,
+): Promise<void> {
+  const now = new Date('2026-12-17T12:00:00.000Z');
+
+  await db.insert(users).values({
+    id: IDS.creator,
+    fullName: `${SEARCH_TOKEN} Creator`,
+    email: `${SEARCH_TOKEN}.creator@example.com`,
+    phone: '+14155553001',
+    passwordHash: 'hash-creator',
+    platformRole: 'USER',
+    status: 'ACTIVE',
+    otpVerifiedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await db.insert(organizations).values([
+    {
+      id: IDS.restaurantPending,
+      name: `${SEARCH_TOKEN} Restaurant Pending`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'PENDING_VERIFICATION',
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T12:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.ngoActive,
+      name: `${SEARCH_TOKEN} NGO Active`,
+      type: 'NGO',
+      capability: 'RECEIVE',
+      status: 'ACTIVE',
+      approvedAt: now,
+      approvedByUserId: IDS.creator,
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T11:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.householdActive,
+      name: `${SEARCH_TOKEN} Household Active`,
+      type: 'HOUSEHOLD',
+      capability: 'DONATE',
+      status: 'ACTIVE',
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T10:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.transportSuspended,
+      name: `${SEARCH_TOKEN} Transport Suspended`,
+      type: 'TRANSPORT_PROVIDER',
+      capability: 'TRANSPORT',
+      status: 'SUSPENDED',
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T09:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.restaurantRejected,
+      name: `${SEARCH_TOKEN} Restaurant Rejected`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'REJECTED',
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T08:00:00.000Z'),
+      updatedAt: now,
+    },
+  ]);
+}
+
+async function cleanupAdminOrganizationsIntegrationData(
+  db: PostgresJsDatabase<typeof schema>,
+): Promise<void> {
+  await db
+    .delete(organizations)
+    .where(inArray(organizations.id, [...ORGANIZATION_IDS]));
+  await db.delete(users).where(inArray(users.id, [...USER_IDS]));
+}
