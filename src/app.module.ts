@@ -11,6 +11,7 @@ import { resolveEnvFilePath } from './config/env-file';
 import { validateEnv } from './config/env.validation';
 import { LOG_SOURCE } from './constants/app.constants';
 import { DatabaseModule } from './database/database.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { EmailModule } from './modules/notifications/email/email.module';
@@ -45,6 +46,7 @@ import { RedisModule } from './redis/redis.module';
     OtpModule,
     EmailModule,
     AuthModule,
+    AdminModule,
     OrganizationsModule,
     HealthModule,
     loggerModule(),

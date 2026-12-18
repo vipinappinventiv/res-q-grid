@@ -12,6 +12,7 @@ import {
   HEALTH_ROUTE,
 } from './../src/constants/api.constants';
 import {
+  ADMIN_USERS_LIST_SUMMARY,
   API_RUNNING_SUMMARY,
   CHECK_AVAILABILITY_SUMMARY,
   HEALTH_CHECK_SUMMARY,
@@ -165,6 +166,9 @@ describe('OpenAPI (e2e)', () => {
           'get',
         ),
       ).toBe(JOIN_REQUESTS_LIST_MINE_SUMMARY);
+      expect(
+        operationSummary(spec.text, `/${API_PREFIX}/admin/users`, 'get'),
+      ).toBe(ADMIN_USERS_LIST_SUMMARY);
 
       const openApi = JSON.parse(spec.text) as {
         components?: { securitySchemes?: Record<string, unknown> };

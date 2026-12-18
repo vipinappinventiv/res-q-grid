@@ -127,6 +127,8 @@ export const LOGIN_INVALID_MESSAGE = 'Invalid email/phone or password.';
 
 export const SESSION_UNAUTHORIZED_MESSAGE = 'Authentication required.';
 
+export const SUPER_ADMIN_FORBIDDEN_MESSAGE = 'Super Admin access is required.';
+
 export const LOGOUT_SUMMARY = 'Sign out and revoke the current session';
 
 export const LOGOUT_SUCCESS_MESSAGE = 'Signed out successfully.';
@@ -234,3 +236,10 @@ export const JOIN_REQUEST_STATE_CONFLICT_MESSAGE =
 
 export const JOIN_REQUEST_CURSOR_INVALID_MESSAGE =
   'Invalid or expired join request cursor.';
+
+export const ADMIN_USERS_LIST_SUMMARY = 'List platform users for Super Admin';
+
+export const ADMIN_USERS_FETCHED_MESSAGE = 'Users fetched successfully.';
+
+export const ADMIN_USERS_CURSOR_INVALID_MESSAGE =
+  'Invalid or expired admin users cursor.';

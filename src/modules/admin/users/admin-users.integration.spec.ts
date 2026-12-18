@@ -1,0 +1,277 @@
+import { BadRequestException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { eq, inArray } from 'drizzle-orm';
+import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import postgres, { type Sql } from 'postgres';
+import type { AppConfig } from '../../../config/env.validation';
+import { ADMIN_USERS_CURSOR_INVALID_MESSAGE } from '../../../constants/messages.constants';
+import type { DatabaseService } from '../../../database/database.service';
+import * as schema from '../../../database/schema';
+import { users } from '../../../database/schema';
+import { encodeAdminUsersCursor } from './admin-users-cursor';
+import { AdminUsersService } from './admin-users.service';
+
+const DATABASE_URL =
+  process.env.DATABASE_URL ??
+  'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
+const CURSOR_SECRET = 'test-only-search-cursor-hmac-secret!!';
+
+/** Isolates this suite from other users already present in the shared database. */
+const SEARCH_TOKEN = 'rqgadminlist';
+
+const IDS = {
+  activeAda: '0e111111-1111-4111-8111-111111111111',
+  suspendedBob: '0e111111-1111-4111-8111-111111111112',
+  unverifiedCara: '0e111111-1111-4111-8111-111111111113',
+  phoneMatch: '0e111111-1111-4111-8111-111111111114',
+  temporarySuperAdmin: '0e111111-1111-4111-8111-111111111115',
+} as const;
+
+const USER_IDS = [
+  IDS.activeAda,
+  IDS.suspendedBob,
+  IDS.unverifiedCara,
+  IDS.phoneMatch,
+  IDS.temporarySuperAdmin,
+] as const;
+
+describe('AdminUsersService PostgreSQL integration', () => {
+  let client: Sql;
+  let db: PostgresJsDatabase<typeof schema>;
+  let service: AdminUsersService;
+
+  beforeAll(async () => {
+    client = postgres(DATABASE_URL, { max: 10 });
+    db = drizzle(client, { schema });
+
+    await client`SELECT 1`;
+
+    const database = { db } as unknown as DatabaseService;
+    const config = {
+      get: (key: keyof AppConfig) => {
+        if (key === 'SEARCH_CURSOR_HMAC_SECRET') {
+          return CURSOR_SECRET;
+        }
+        throw new Error(`Unexpected config key ${String(key)}`);
+      },
+    } as unknown as ConfigService<AppConfig, true>;
+
+    service = new AdminUsersService(database, config);
+
+    await cleanupAdminUsersIntegrationData(db);
+    await seedAdminUsersIntegrationData(db);
+  }, 60_000);
+
+  afterAll(async () => {
+    if (db) {
+      await cleanupAdminUsersIntegrationData(db);
+    }
+    if (client) {
+      await client.end({ timeout: 5 });
+    }
+  }, 60_000);
+
+  it('searches by name, email, and phone', async () => {
+    const byName = await service.listUsers({ q: `${SEARCH_TOKEN} Ada` });
+    expect(byName.items.map((item) => item.id)).toEqual([IDS.activeAda]);
+
+    const byEmail = await service.listUsers({
+      q: `${SEARCH_TOKEN}.bob.suspended@`,
+    });
+    expect(byEmail.items.map((item) => item.id)).toEqual([IDS.suspendedBob]);
+
+    const byPhone = await service.listUsers({ q: '9995552999' });
+    expect(byPhone.items.map((item) => item.id)).toEqual([IDS.phoneMatch]);
+  });
+
+  it('filters ACTIVE and SUSPENDED users', async () => {
+    const active = await service.listUsers({
+      q: SEARCH_TOKEN,
+      status: 'ACTIVE',
+    });
+    expect(active.items.every((item) => item.status === 'ACTIVE')).toBe(true);
+    expect(active.items.map((item) => item.id).sort()).toEqual(
+      [IDS.activeAda, IDS.unverifiedCara, IDS.phoneMatch].sort(),
+    );
+
+    const suspended = await service.listUsers({
+      q: SEARCH_TOKEN,
+      status: 'SUSPENDED',
+    });
+    expect(suspended.items.map((item) => item.id)).toEqual([IDS.suspendedBob]);
+  });
+
+  it('includes unverified and SUPER_ADMIN users', async () => {
+    const result = await service.listUsers({
+      q: `${SEARCH_TOKEN}.cara.unverified`,
+    });
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: IDS.unverifiedCara,
+        otpVerifiedAt: null,
+        platformRole: 'USER',
+      }),
+    ]);
+
+    const [existingSuperAdmin] = await db
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .where(eq(users.platformRole, 'SUPER_ADMIN'))
+      .limit(1);
+
+    if (existingSuperAdmin !== undefined) {
+      const admins = await service.listUsers({ q: existingSuperAdmin.email });
+      expect(admins.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: existingSuperAdmin.id,
+            platformRole: 'SUPER_ADMIN',
+          }),
+        ]),
+      );
+      return;
+    }
+
+    await db.insert(users).values({
+      id: IDS.temporarySuperAdmin,
+      fullName: `${SEARCH_TOKEN} Temporary Super Admin`,
+      email: `${SEARCH_TOKEN}.temp.super@example.com`,
+      phone: '+14155552005',
+      passwordHash: 'hash-temp-super',
+      platformRole: 'SUPER_ADMIN',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-12-17T12:00:00.000Z'),
+      createdAt: new Date('2026-12-17T07:00:00.000Z'),
+      updatedAt: new Date('2026-12-17T12:00:00.000Z'),
+    });
+
+    try {
+      const admins = await service.listUsers({
+        q: `${SEARCH_TOKEN}.temp.super@`,
+      });
+      expect(admins.items).toEqual([
+        expect.objectContaining({
+          id: IDS.temporarySuperAdmin,
+          platformRole: 'SUPER_ADMIN',
+        }),
+      ]);
+    } finally {
+      await db.delete(users).where(eq(users.id, IDS.temporarySuperAdmin));
+    }
+  });
+
+  it('paginates with cursors and rejects invalid or mismatched cursors', async () => {
+    const firstPage = await service.listUsers({ q: SEARCH_TOKEN, limit: 2 });
+    expect(firstPage.items).toHaveLength(2);
+    expect(firstPage.pagination.hasMore).toBe(true);
+    expect(firstPage.pagination.nextCursor).toEqual(expect.any(String));
+
+    const nextCursor = firstPage.pagination.nextCursor;
+    expect(nextCursor).not.toBeNull();
+
+    const secondPage = await service.listUsers({
+      q: SEARCH_TOKEN,
+      limit: 2,
+      cursor: nextCursor ?? undefined,
+    });
+    expect(secondPage.items).toHaveLength(2);
+    const firstIds = new Set(firstPage.items.map((item) => item.id));
+    expect(secondPage.items.every((item) => !firstIds.has(item.id))).toBe(true);
+
+    await expect(
+      service.listUsers({ q: SEARCH_TOKEN, cursor: 'broken.cursor' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const anchor = firstPage.items[0];
+    expect(anchor).toBeDefined();
+    const mismatched = encodeAdminUsersCursor({
+      scope: { q: SEARCH_TOKEN, status: 'ACTIVE' },
+      createdAt: anchor.createdAt,
+      id: anchor.id,
+      hmacSecret: CURSOR_SECRET,
+    });
+    await expect(
+      service.listUsers({
+        q: SEARCH_TOKEN,
+        status: 'SUSPENDED',
+        cursor: mismatched,
+      }),
+    ).rejects.toThrow(ADMIN_USERS_CURSOR_INVALID_MESSAGE);
+  });
+
+  it('never returns passwordHash and supports empty results', async () => {
+    const result = await service.listUsers({ q: SEARCH_TOKEN });
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('hash-');
+
+    const empty = await service.listUsers({
+      q: `${SEARCH_TOKEN}-missing-zzzz`,
+    });
+    expect(empty).toEqual({
+      items: [],
+      pagination: { limit: 20, hasMore: false, nextCursor: null },
+    });
+  });
+});
+
+async function seedAdminUsersIntegrationData(
+  db: PostgresJsDatabase<typeof schema>,
+): Promise<void> {
+  const now = new Date('2026-12-17T12:00:00.000Z');
+  await db.insert(users).values([
+    {
+      id: IDS.activeAda,
+      fullName: `${SEARCH_TOKEN} Ada Lovelace`,
+      email: `${SEARCH_TOKEN}.ada@example.com`,
+      phone: '+14155552001',
+      passwordHash: 'hash-ada',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: now,
+      createdAt: new Date('2026-12-17T12:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.suspendedBob,
+      fullName: `${SEARCH_TOKEN} Bob Suspended`,
+      email: `${SEARCH_TOKEN}.bob.suspended@example.com`,
+      phone: '+14155552002',
+      passwordHash: 'hash-bob',
+      platformRole: 'USER',
+      status: 'SUSPENDED',
+      otpVerifiedAt: now,
+      createdAt: new Date('2026-12-17T11:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.unverifiedCara,
+      fullName: `${SEARCH_TOKEN} Cara Unverified`,
+      email: `${SEARCH_TOKEN}.cara.unverified@example.com`,
+      phone: '+14155552003',
+      passwordHash: 'hash-cara',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: null,
+      createdAt: new Date('2026-12-17T10:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.phoneMatch,
+      fullName: `${SEARCH_TOKEN} Phone Match`,
+      email: `${SEARCH_TOKEN}.phone.match@example.com`,
+      phone: '+19995552999',
+      passwordHash: 'hash-phone',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: now,
+      createdAt: new Date('2026-12-17T08:00:00.000Z'),
+      updatedAt: now,
+    },
+  ]);
+}
+
+async function cleanupAdminUsersIntegrationData(
+  db: PostgresJsDatabase<typeof schema>,
+): Promise<void> {
+  await db.delete(users).where(inArray(users.id, [...USER_IDS]));
+}
