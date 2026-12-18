@@ -1,9 +1,14 @@
+import { ListAdminUserOrganizationsQueryDto } from './dto/list-admin-user-organizations-query.dto';
 import { ListAdminUsersQueryDto } from './dto/list-admin-users-query.dto';
 import { AdminUsersController } from './admin-users.controller';
 import type { AdminUsersService } from './users/admin-users.service';
 
 describe('AdminUsersController', () => {
-  let adminUsers: { listUsers: jest.Mock; getUserById: jest.Mock };
+  let adminUsers: {
+    listUsers: jest.Mock;
+    getUserById: jest.Mock;
+    getUserOrganizations: jest.Mock;
+  };
   let controller: AdminUsersController;
 
   beforeEach(() => {
@@ -23,6 +28,10 @@ describe('AdminUsersController', () => {
         profilePicUrl: null,
         createdAt: new Date('2026-12-17T10:00:00.000Z'),
         updatedAt: new Date('2026-12-17T10:00:00.000Z'),
+      }),
+      getUserOrganizations: jest.fn().mockResolvedValue({
+        items: [],
+        pagination: { limit: 20, hasMore: false, nextCursor: null },
       }),
     };
     controller = new AdminUsersController(
@@ -49,5 +58,17 @@ describe('AdminUsersController', () => {
     await controller.getUserById(userId);
 
     expect(adminUsers.getUserById).toHaveBeenCalledWith(userId);
+  });
+
+  it('lists organization memberships for a user', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const query = Object.assign(new ListAdminUserOrganizationsQueryDto(), {
+      limit: 10,
+      cursor: 'cursor-1',
+    });
+
+    await controller.getUserOrganizations(userId, query);
+
+    expect(adminUsers.getUserOrganizations).toHaveBeenCalledWith(userId, query);
   });
 });

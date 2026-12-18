@@ -15,3 +15,13 @@ export const ADMIN_USERS_CURSOR_HMAC_PURPOSE = 'admin-users-cursor';
 
 /** Cursor payload version. */
 export const ADMIN_USERS_CURSOR_VERSION = 1;
+
+/** Opaque admin user-organizations cursor lifetime. */
+export const ADMIN_USER_ORGANIZATIONS_CURSOR_TTL_SECONDS = 30 * 60;
+
+/** Purpose prefix bound into admin user-organizations cursor HMAC messages. */
+export const ADMIN_USER_ORGANIZATIONS_CURSOR_HMAC_PURPOSE =
+  'admin-user-organizations-cursor';
+
+/** Cursor payload version for user organization memberships. */
+export const ADMIN_USER_ORGANIZATIONS_CURSOR_VERSION = 1;

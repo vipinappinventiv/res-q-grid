@@ -163,6 +163,104 @@ describe('AdminUsersService', () => {
       service.getUserById('11111111-1111-4111-8111-111111111199'),
     ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
   });
+
+  it('lists memberships including historical rows without sensitive fields', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const startedAt = new Date('2026-12-01T10:00:00.000Z');
+    const endedAt = new Date('2026-12-10T10:00:00.000Z');
+    const createdActive = new Date('2026-12-15T10:00:00.000Z');
+    const createdInactive = new Date('2026-12-01T10:00:00.000Z');
+    const { service } = buildService([
+      [{ id: userId }],
+      [
+        {
+          organizationId: '22222222-2222-4222-8222-222222222222',
+          organizationName: 'ABC Restaurant',
+          organizationType: 'RESTAURANT',
+          capability: 'DONATE',
+          organizationStatus: 'ACTIVE',
+          membershipId: '33333333-3333-4333-8333-333333333333',
+          role: 'OWNER',
+          membershipStatus: 'ACTIVE',
+          startedAt,
+          endedAt: null,
+          membershipCreatedAt: createdActive,
+          registrationNumber: 'should-never-leak',
+          passwordHash: 'should-never-leak',
+        },
+        {
+          organizationId: '22222222-2222-4222-8222-222222222223',
+          organizationName: 'Old NGO',
+          organizationType: 'NGO',
+          capability: 'RECEIVE',
+          organizationStatus: 'ACTIVE',
+          membershipId: '33333333-3333-4333-8333-333333333334',
+          role: 'MEMBER',
+          membershipStatus: 'INACTIVE',
+          startedAt,
+          endedAt,
+          membershipCreatedAt: createdInactive,
+        },
+      ],
+    ]);
+
+    const result = await service.getUserOrganizations(userId, {});
+
+    expect(result.items).toEqual([
+      {
+        organizationId: '22222222-2222-4222-8222-222222222222',
+        organizationName: 'ABC Restaurant',
+        organizationType: 'RESTAURANT',
+        capability: 'DONATE',
+        organizationStatus: 'ACTIVE',
+        membershipId: '33333333-3333-4333-8333-333333333333',
+        role: 'OWNER',
+        membershipStatus: 'ACTIVE',
+        startedAt,
+        endedAt: null,
+      },
+      {
+        organizationId: '22222222-2222-4222-8222-222222222223',
+        organizationName: 'Old NGO',
+        organizationType: 'NGO',
+        capability: 'RECEIVE',
+        organizationStatus: 'ACTIVE',
+        membershipId: '33333333-3333-4333-8333-333333333334',
+        role: 'MEMBER',
+        membershipStatus: 'INACTIVE',
+        startedAt,
+        endedAt,
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('registrationNumber');
+    expect(JSON.stringify(result)).not.toContain('should-never-leak');
+  });
+
+  it('returns an empty membership list for a user with no organizations', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const { service } = buildService([[{ id: userId }], []]);
+
+    await expect(service.getUserOrganizations(userId, {})).resolves.toEqual({
+      items: [],
+      pagination: {
+        limit: ADMIN_USERS_DEFAULT_PAGE_SIZE,
+        hasMore: false,
+        nextCursor: null,
+      },
+    });
+  });
+
+  it('rejects organizations for a missing user with HTTP 404', async () => {
+    const { service } = buildService([[]]);
+
+    await expect(
+      service.getUserOrganizations('11111111-1111-4111-8111-111111111199', {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.getUserOrganizations('11111111-1111-4111-8111-111111111199', {}),
+    ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
+  });
 });
 
 function listRow(index: number) {
@@ -182,32 +280,48 @@ function listRow(index: number) {
   };
 }
 
-function buildService(rows: unknown[]): {
+function buildService(rows: unknown[] | unknown[][]): {
   service: AdminUsersService;
   limits: number[];
 } {
+  const usesQueuedResultSets =
+    rows.length > 0 && Array.isArray((rows as unknown[])[0]);
+  const queuedRows = usesQueuedResultSets
+    ? (rows as unknown[][]).map((set) => [...set])
+    : null;
+  const staticRows = usesQueuedResultSets ? null : (rows as unknown[]);
   const limits: number[] = [];
-  const builder: {
-    from: jest.Mock;
-    where: jest.Mock;
-    orderBy: jest.Mock;
-    limit: jest.Mock;
-    then: Promise<unknown[]>['then'];
-  } = {
-    from: jest.fn(() => builder),
-    where: jest.fn(() => builder),
-    orderBy: jest.fn(() => builder),
-    limit: jest.fn((value: number) => {
-      limits.push(value);
-      return builder;
-    }),
-    then: (onfulfilled, onrejected) =>
-      Promise.resolve(rows).then(onfulfilled, onrejected),
-  };
 
   const database = {
     db: {
-      select: jest.fn(() => builder),
+      select: jest.fn(() => {
+        const currentRows =
+          queuedRows !== null
+            ? queuedRows.length > 0
+              ? queuedRows.shift()!
+              : []
+            : (staticRows ?? []);
+        const builder: {
+          from: jest.Mock;
+          innerJoin: jest.Mock;
+          where: jest.Mock;
+          orderBy: jest.Mock;
+          limit: jest.Mock;
+          then: Promise<unknown[]>['then'];
+        } = {
+          from: jest.fn(() => builder),
+          innerJoin: jest.fn(() => builder),
+          where: jest.fn(() => builder),
+          orderBy: jest.fn(() => builder),
+          limit: jest.fn((value: number) => {
+            limits.push(value);
+            return builder;
+          }),
+          then: (onfulfilled, onrejected) =>
+            Promise.resolve(currentRows).then(onfulfilled, onrejected),
+        };
+        return builder;
+      }),
     },
   } as unknown as DatabaseService;
 

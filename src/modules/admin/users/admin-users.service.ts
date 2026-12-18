@@ -8,8 +8,13 @@ import {
 } from '../../../constants/admin-users.constants';
 import { USER_NOT_FOUND_MESSAGE } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
-import { users } from '../../../database/schema';
+import { memberships, organizations, users } from '../../../database/schema';
 import type { AdminUserStatusFilter } from '../dto/list-admin-users-query.dto';
+import {
+  decodeAdminUserOrganizationsCursor,
+  encodeAdminUserOrganizationsCursor,
+  type AdminUserOrganizationsCursorScope,
+} from './admin-user-organizations-cursor';
 import {
   decodeAdminUsersCursor,
   encodeAdminUsersCursor,
@@ -51,6 +56,42 @@ export interface AdminUsersListResult {
     nextCursor: string | null;
   };
 }
+
+export interface AdminUserOrganizationItem {
+  organizationId: string;
+  organizationName: string;
+  organizationType: (typeof organizations.$inferSelect)['type'];
+  capability: (typeof organizations.$inferSelect)['capability'];
+  organizationStatus: (typeof organizations.$inferSelect)['status'];
+  membershipId: string;
+  role: (typeof memberships.$inferSelect)['role'];
+  membershipStatus: (typeof memberships.$inferSelect)['status'];
+  startedAt: Date;
+  endedAt: Date | null;
+}
+
+export interface AdminUserOrganizationsListResult {
+  items: AdminUserOrganizationItem[];
+  pagination: {
+    limit: number;
+    hasMore: boolean;
+    nextCursor: string | null;
+  };
+}
+
+const adminUserOrganizationSelect = {
+  organizationId: organizations.id,
+  organizationName: organizations.name,
+  organizationType: organizations.type,
+  capability: organizations.capability,
+  organizationStatus: organizations.status,
+  membershipId: memberships.id,
+  role: memberships.role,
+  membershipStatus: memberships.status,
+  startedAt: memberships.startedAt,
+  endedAt: memberships.endedAt,
+  membershipCreatedAt: memberships.createdAt,
+} as const;
 
 @Injectable()
 export class AdminUsersService {
@@ -151,6 +192,80 @@ export class AdminUsersService {
 
     return toAdminUserListItem(row);
   }
+
+  async getUserOrganizations(
+    userId: string,
+    query: { limit?: number; cursor?: string },
+  ): Promise<AdminUserOrganizationsListResult> {
+    await this.assertUserExists(userId);
+
+    const limit = resolvePageSize(query.limit);
+    const scope: AdminUserOrganizationsCursorScope = { userId };
+    const cursor = query.cursor
+      ? decodeAdminUserOrganizationsCursor({
+          cursor: query.cursor,
+          scope,
+          hmacSecret: this.cursorHmacSecret,
+        })
+      : null;
+
+    const filters: SQL[] = [eq(memberships.userId, userId)];
+    if (cursor !== null) {
+      filters.push(
+        or(
+          lt(memberships.createdAt, cursor.createdAt),
+          and(
+            eq(memberships.createdAt, cursor.createdAt),
+            lt(memberships.id, cursor.id),
+          ),
+        )!,
+      );
+    }
+
+    const rows = await this.database.db
+      .select(adminUserOrganizationSelect)
+      .from(memberships)
+      .innerJoin(
+        organizations,
+        eq(memberships.organizationId, organizations.id),
+      )
+      .where(and(...filters))
+      .orderBy(desc(memberships.createdAt), desc(memberships.id))
+      .limit(limit + 1);
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const last = pageRows[pageRows.length - 1];
+
+    return {
+      items: pageRows.map(toAdminUserOrganizationItem),
+      pagination: {
+        limit,
+        hasMore,
+        nextCursor:
+          hasMore && last
+            ? encodeAdminUserOrganizationsCursor({
+                scope,
+                createdAt: last.membershipCreatedAt,
+                id: last.membershipId,
+                hmacSecret: this.cursorHmacSecret,
+              })
+            : null,
+      },
+    };
+  }
+
+  private async assertUserExists(userId: string): Promise<void> {
+    const found = await this.database.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (found[0] === undefined) {
+      throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
+    }
+  }
 }
 
 function toAdminUserListItem(row: {
@@ -176,6 +291,32 @@ function toAdminUserListItem(row: {
     profilePicUrl: row.profilePicUrl,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+function toAdminUserOrganizationItem(row: {
+  organizationId: string;
+  organizationName: string;
+  organizationType: AdminUserOrganizationItem['organizationType'];
+  capability: AdminUserOrganizationItem['capability'];
+  organizationStatus: AdminUserOrganizationItem['organizationStatus'];
+  membershipId: string;
+  role: AdminUserOrganizationItem['role'];
+  membershipStatus: AdminUserOrganizationItem['membershipStatus'];
+  startedAt: Date;
+  endedAt: Date | null;
+}): AdminUserOrganizationItem {
+  return {
+    organizationId: row.organizationId,
+    organizationName: row.organizationName,
+    organizationType: row.organizationType,
+    capability: row.capability,
+    organizationStatus: row.organizationStatus,
+    membershipId: row.membershipId,
+    role: row.role,
+    membershipStatus: row.membershipStatus,
+    startedAt: row.startedAt,
+    endedAt: row.endedAt,
   };
 }
 

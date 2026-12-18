@@ -249,3 +249,12 @@ export const ADMIN_USERS_DETAIL_FETCHED_MESSAGE =
 
 export const ADMIN_USERS_CURSOR_INVALID_MESSAGE =
   'Invalid or expired admin users cursor.';
+
+export const ADMIN_USER_ORGANIZATIONS_SUMMARY =
+  'List organization memberships for a platform user (Super Admin)';
+
+export const ADMIN_USER_ORGANIZATIONS_FETCHED_MESSAGE =
+  'User organizations fetched successfully.';
+
+export const ADMIN_USER_ORGANIZATIONS_CURSOR_INVALID_MESSAGE =
+  'Invalid or expired admin user organizations cursor.';

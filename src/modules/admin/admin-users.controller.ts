@@ -18,6 +18,8 @@ import {
 } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
+  ADMIN_USER_ORGANIZATIONS_FETCHED_MESSAGE,
+  ADMIN_USER_ORGANIZATIONS_SUMMARY,
   ADMIN_USERS_DETAIL_FETCHED_MESSAGE,
   ADMIN_USERS_DETAIL_SUMMARY,
   ADMIN_USERS_FETCHED_MESSAGE,
@@ -28,10 +30,12 @@ import {
 } from '../../constants/messages.constants';
 import { SessionAuthGuard } from '../auth/session-auth.guard';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
+import { ListAdminUserOrganizationsQueryDto } from './dto/list-admin-user-organizations-query.dto';
 import { ListAdminUsersQueryDto } from './dto/list-admin-users-query.dto';
 import {
   AdminUsersService,
   type AdminUserListItem,
+  type AdminUserOrganizationsListResult,
   type AdminUsersListResult,
 } from './users/admin-users.service';
 
@@ -46,6 +50,19 @@ const ADMIN_USER_EXAMPLE = {
   profilePicUrl: null,
   createdAt: '2026-12-17T10:00:00.000Z',
   updatedAt: '2026-12-17T10:00:00.000Z',
+} as const;
+
+const ADMIN_USER_ORGANIZATION_EXAMPLE = {
+  organizationId: '22222222-2222-4222-8222-222222222222',
+  organizationName: 'ABC Restaurant',
+  organizationType: 'RESTAURANT',
+  capability: 'DONATE',
+  organizationStatus: 'ACTIVE',
+  membershipId: '33333333-3333-4333-8333-333333333333',
+  role: 'OWNER',
+  membershipStatus: 'ACTIVE',
+  startedAt: '2026-12-01T10:00:00.000Z',
+  endedAt: null,
 } as const;
 
 @ApiTags('Admin')
@@ -99,6 +116,75 @@ export class AdminUsersController {
     @Query() query: ListAdminUsersQueryDto,
   ): Promise<AdminUsersListResult> {
     return this.adminUsers.listUsers(query);
+  }
+
+  @Get(':userId/organizations')
+  @UseGuards(SessionAuthGuard, SuperAdminGuard)
+  @ApiOperation({ summary: ADMIN_USER_ORGANIZATIONS_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Paginated organization memberships for a platform user, including historical (INACTIVE) rows.',
+    schema: {
+      example: {
+        success: true,
+        message: ADMIN_USER_ORGANIZATIONS_FETCHED_MESSAGE,
+        data: {
+          items: [ADMIN_USER_ORGANIZATION_EXAMPLE],
+          pagination: {
+            limit: 20,
+            hasMore: false,
+            nextCursor: null,
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated caller is not a Super Admin.',
+    schema: {
+      example: {
+        success: false,
+        message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid userId UUID or cursor.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'No user exists for the given userId.',
+    schema: {
+      example: {
+        success: false,
+        message: USER_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ADMIN_USER_ORGANIZATIONS_FETCHED_MESSAGE)
+  getUserOrganizations(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query() query: ListAdminUserOrganizationsQueryDto,
+  ): Promise<AdminUserOrganizationsListResult> {
+    return this.adminUsers.getUserOrganizations(userId, query);
   }
 
   @Get(':userId')

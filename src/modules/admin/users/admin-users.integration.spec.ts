@@ -10,7 +10,7 @@ import {
 } from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
 import * as schema from '../../../database/schema';
-import { users } from '../../../database/schema';
+import { memberships, organizations, users } from '../../../database/schema';
 import { encodeAdminUsersCursor } from './admin-users-cursor';
 import { AdminUsersService } from './admin-users.service';
 
@@ -28,6 +28,10 @@ const IDS = {
   unverifiedCara: '0e111111-1111-4111-8111-111111111113',
   phoneMatch: '0e111111-1111-4111-8111-111111111114',
   temporarySuperAdmin: '0e111111-1111-4111-8111-111111111115',
+  restaurantOrg: '0e222222-2222-4222-8222-222222222221',
+  ngoOrg: '0e222222-2222-4222-8222-222222222222',
+  activeMembership: '0e333333-3333-4333-8333-333333333331',
+  endedMembership: '0e333333-3333-4333-8333-333333333332',
 } as const;
 
 const USER_IDS = [
@@ -37,6 +41,10 @@ const USER_IDS = [
   IDS.phoneMatch,
   IDS.temporarySuperAdmin,
 ] as const;
+
+const ORGANIZATION_IDS = [IDS.restaurantOrg, IDS.ngoOrg] as const;
+
+const MEMBERSHIP_IDS = [IDS.activeMembership, IDS.endedMembership] as const;
 
 describe('AdminUsersService PostgreSQL integration', () => {
   let client: Sql;
@@ -241,6 +249,63 @@ describe('AdminUsersService PostgreSQL integration', () => {
       service.getUserById('0e111111-1111-4111-8111-111111111199'),
     ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
   });
+
+  it('lists active and historical memberships for a user', async () => {
+    const result = await service.getUserOrganizations(IDS.activeAda, {});
+
+    expect(result.items).toHaveLength(2);
+    expect(result.items.map((item) => item.membershipId)).toEqual([
+      IDS.activeMembership,
+      IDS.endedMembership,
+    ]);
+    expect(result.items[0]).toEqual(
+      expect.objectContaining({
+        organizationId: IDS.restaurantOrg,
+        organizationName: `${SEARCH_TOKEN} Restaurant`,
+        organizationType: 'RESTAURANT',
+        capability: 'DONATE',
+        organizationStatus: 'ACTIVE',
+        membershipId: IDS.activeMembership,
+        role: 'OWNER',
+        membershipStatus: 'ACTIVE',
+        endedAt: null,
+      }),
+    );
+    expect(result.items[1]).toEqual(
+      expect.objectContaining({
+        organizationId: IDS.ngoOrg,
+        organizationName: `${SEARCH_TOKEN} NGO`,
+        organizationType: 'NGO',
+        capability: 'RECEIVE',
+        organizationStatus: 'ACTIVE',
+        membershipId: IDS.endedMembership,
+        role: 'MEMBER',
+        membershipStatus: 'INACTIVE',
+        endedAt: new Date('2026-12-10T10:00:00.000Z'),
+      }),
+    );
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('registrationNumber');
+    expect(JSON.stringify(result)).not.toContain('hash-');
+  });
+
+  it('returns an empty organizations list when the user has no memberships', async () => {
+    await expect(
+      service.getUserOrganizations(IDS.unverifiedCara, {}),
+    ).resolves.toEqual({
+      items: [],
+      pagination: { limit: 20, hasMore: false, nextCursor: null },
+    });
+  });
+
+  it('rejects organizations for a missing user with HTTP 404', async () => {
+    await expect(
+      service.getUserOrganizations('0e111111-1111-4111-8111-111111111199', {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.getUserOrganizations('0e111111-1111-4111-8111-111111111199', {}),
+    ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
+  });
 });
 
 async function seedAdminUsersIntegrationData(
@@ -297,10 +362,66 @@ async function seedAdminUsersIntegrationData(
       updatedAt: now,
     },
   ]);
+
+  await db.insert(organizations).values([
+    {
+      id: IDS.restaurantOrg,
+      name: `${SEARCH_TOKEN} Restaurant`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'ACTIVE',
+      registrationNumber: 'REG-SECRET-1',
+      createdByUserId: IDS.activeAda,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: IDS.ngoOrg,
+      name: `${SEARCH_TOKEN} NGO`,
+      type: 'NGO',
+      capability: 'RECEIVE',
+      status: 'ACTIVE',
+      registrationNumber: 'REG-SECRET-2',
+      createdByUserId: IDS.activeAda,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
+
+  await db.insert(memberships).values([
+    {
+      id: IDS.activeMembership,
+      userId: IDS.activeAda,
+      organizationId: IDS.restaurantOrg,
+      role: 'OWNER',
+      status: 'ACTIVE',
+      startedAt: new Date('2026-12-15T10:00:00.000Z'),
+      endedAt: null,
+      createdAt: new Date('2026-12-15T10:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.endedMembership,
+      userId: IDS.activeAda,
+      organizationId: IDS.ngoOrg,
+      role: 'MEMBER',
+      status: 'INACTIVE',
+      startedAt: new Date('2026-12-01T10:00:00.000Z'),
+      endedAt: new Date('2026-12-10T10:00:00.000Z'),
+      createdAt: new Date('2026-12-01T10:00:00.000Z'),
+      updatedAt: now,
+    },
+  ]);
 }
 
 async function cleanupAdminUsersIntegrationData(
   db: PostgresJsDatabase<typeof schema>,
 ): Promise<void> {
+  await db
+    .delete(memberships)
+    .where(inArray(memberships.id, [...MEMBERSHIP_IDS]));
+  await db
+    .delete(organizations)
+    .where(inArray(organizations.id, [...ORGANIZATION_IDS]));
   await db.delete(users).where(inArray(users.id, [...USER_IDS]));
 }

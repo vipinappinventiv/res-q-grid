@@ -40,6 +40,10 @@ describe('AdminUsersController authorization', () => {
     createdAt: new Date('2026-12-17T10:00:00.000Z'),
     updatedAt: new Date('2026-12-17T10:00:00.000Z'),
   });
+  const getUserOrganizations = jest.fn().mockResolvedValue({
+    items: [],
+    pagination: { limit: 20, hasMore: false, nextCursor: null },
+  });
 
   beforeAll(async () => {
     const sessionAuthStub: CanActivate = {
@@ -59,7 +63,10 @@ describe('AdminUsersController authorization', () => {
       controllers: [AdminUsersController],
       providers: [
         SuperAdminGuard,
-        { provide: AdminUsersService, useValue: { listUsers, getUserById } },
+        {
+          provide: AdminUsersService,
+          useValue: { listUsers, getUserById, getUserOrganizations },
+        },
       ],
     })
       .overrideGuard(SessionAuthGuard)
@@ -77,6 +84,7 @@ describe('AdminUsersController authorization', () => {
   beforeEach(() => {
     listUsers.mockClear();
     getUserById.mockClear();
+    getUserOrganizations.mockClear();
     getUserById.mockResolvedValue({
       id: USER_ID,
       fullName: 'Ada Lovelace',
@@ -88,6 +96,10 @@ describe('AdminUsersController authorization', () => {
       profilePicUrl: null,
       createdAt: new Date('2026-12-17T10:00:00.000Z'),
       updatedAt: new Date('2026-12-17T10:00:00.000Z'),
+    });
+    getUserOrganizations.mockResolvedValue({
+      items: [],
+      pagination: { limit: 20, hasMore: false, nextCursor: null },
     });
     authContext = undefined;
   });
@@ -188,6 +200,74 @@ describe('AdminUsersController authorization', () => {
 
     const response = await request(app.getHttpServer() as App)
       .get(`/admin/users/${USER_ID}`)
+      .expect(404);
+
+    expect(response.body).toMatchObject({
+      message: USER_NOT_FOUND_MESSAGE,
+      statusCode: 404,
+    });
+  });
+
+  it('allows SUPER_ADMIN to access GET /admin/users/:userId/organizations', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}/organizations`)
+      .expect(200);
+
+    expect(getUserOrganizations).toHaveBeenCalledWith(USER_ID, {});
+  });
+
+  it('rejects unauthenticated access to organizations with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}/organizations`)
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(getUserOrganizations).not.toHaveBeenCalled();
+  });
+
+  it('rejects a normal USER on organizations with HTTP 403', async () => {
+    authContext = authFor('USER');
+
+    const response = await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}/organizations`)
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+      statusCode: 403,
+    });
+    expect(getUserOrganizations).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid organizations userId UUID with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    const response = await request(app.getHttpServer() as App)
+      .get('/admin/users/not-a-uuid/organizations')
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+    });
+    expect(String((response.body as { message?: unknown }).message)).toMatch(
+      /uuid/i,
+    );
+    expect(getUserOrganizations).not.toHaveBeenCalled();
+  });
+
+  it('propagates HTTP 404 when organizations user is missing', async () => {
+    authContext = authFor('SUPER_ADMIN');
+    getUserOrganizations.mockRejectedValueOnce(
+      new NotFoundException(USER_NOT_FOUND_MESSAGE),
+    );
+
+    const response = await request(app.getHttpServer() as App)
+      .get(`/admin/users/${USER_ID}/organizations`)
       .expect(404);
 
     expect(response.body).toMatchObject({
