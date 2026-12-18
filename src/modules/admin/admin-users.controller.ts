@@ -23,6 +23,8 @@ import { ResponseMessage } from '../../common/response/response.interceptor';
 import {
   ADMIN_USER_ORGANIZATIONS_FETCHED_MESSAGE,
   ADMIN_USER_ORGANIZATIONS_SUMMARY,
+  ADMIN_USER_REACTIVATE_SUMMARY,
+  ADMIN_USER_REACTIVATED_MESSAGE,
   ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
   ADMIN_USER_SUSPEND_SUMMARY,
   ADMIN_USER_SUSPENDED_MESSAGE,
@@ -259,6 +261,68 @@ export class AdminUsersController {
     @Param('userId', ParseUUIDPipe) userId: string,
   ): Promise<AdminUserListItem> {
     return this.adminUsers.suspendUser(auth.userId, userId);
+  }
+
+  @Patch(':userId/reactivate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard, SuperAdminGuard)
+  @ApiOperation({ summary: ADMIN_USER_REACTIVATE_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'User reactivated (or already active). Revoked sessions and memberships unchanged.',
+    schema: {
+      example: {
+        success: true,
+        message: ADMIN_USER_REACTIVATED_MESSAGE,
+        data: ADMIN_USER_EXAMPLE,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated caller is not a Super Admin.',
+    schema: {
+      example: {
+        success: false,
+        message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid userId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'No user exists for the given userId.',
+    schema: {
+      example: {
+        success: false,
+        message: USER_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ADMIN_USER_REACTIVATED_MESSAGE)
+  reactivateUser(
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ): Promise<AdminUserListItem> {
+    return this.adminUsers.reactivateUser(userId);
   }
 
   @Get(':userId')

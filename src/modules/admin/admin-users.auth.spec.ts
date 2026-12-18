@@ -58,6 +58,18 @@ describe('AdminUsersController authorization', () => {
     createdAt: new Date('2026-12-17T10:00:00.000Z'),
     updatedAt: new Date('2026-12-18T10:00:00.000Z'),
   });
+  const reactivateUser = jest.fn().mockResolvedValue({
+    id: USER_ID,
+    fullName: 'Ada Lovelace',
+    email: 'ada@example.com',
+    phone: '+14155552671',
+    platformRole: 'USER',
+    status: 'ACTIVE',
+    otpVerifiedAt: null,
+    profilePicUrl: null,
+    createdAt: new Date('2026-12-17T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-18T11:00:00.000Z'),
+  });
 
   beforeAll(async () => {
     const sessionAuthStub: CanActivate = {
@@ -84,6 +96,7 @@ describe('AdminUsersController authorization', () => {
             getUserById,
             getUserOrganizations,
             suspendUser,
+            reactivateUser,
           },
         },
       ],
@@ -105,6 +118,7 @@ describe('AdminUsersController authorization', () => {
     getUserById.mockClear();
     getUserOrganizations.mockClear();
     suspendUser.mockClear();
+    reactivateUser.mockClear();
     getUserById.mockResolvedValue({
       id: USER_ID,
       fullName: 'Ada Lovelace',
@@ -132,6 +146,18 @@ describe('AdminUsersController authorization', () => {
       profilePicUrl: null,
       createdAt: new Date('2026-12-17T10:00:00.000Z'),
       updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+    });
+    reactivateUser.mockResolvedValue({
+      id: USER_ID,
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: null,
+      profilePicUrl: null,
+      createdAt: new Date('2026-12-17T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-18T11:00:00.000Z'),
     });
     authContext = undefined;
   });
@@ -389,6 +415,74 @@ describe('AdminUsersController authorization', () => {
     expect(response.body).toMatchObject({
       message: ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE,
       statusCode: 403,
+    });
+  });
+
+  it('allows SUPER_ADMIN to PATCH /admin/users/:userId/reactivate', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/reactivate`)
+      .expect(200);
+
+    expect(reactivateUser).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it('rejects unauthenticated reactivate with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/reactivate`)
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(reactivateUser).not.toHaveBeenCalled();
+  });
+
+  it('rejects a normal USER on reactivate with HTTP 403', async () => {
+    authContext = authFor('USER');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/reactivate`)
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+      statusCode: 403,
+    });
+    expect(reactivateUser).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid reactivate userId UUID with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch('/admin/users/not-a-uuid/reactivate')
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+    });
+    expect(String((response.body as { message?: unknown }).message)).toMatch(
+      /uuid/i,
+    );
+    expect(reactivateUser).not.toHaveBeenCalled();
+  });
+
+  it('propagates HTTP 404 when reactivate target is missing', async () => {
+    authContext = authFor('SUPER_ADMIN');
+    reactivateUser.mockRejectedValueOnce(
+      new NotFoundException(USER_NOT_FOUND_MESSAGE),
+    );
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/users/${USER_ID}/reactivate`)
+      .expect(404);
+
+    expect(response.body).toMatchObject({
+      message: USER_NOT_FOUND_MESSAGE,
+      statusCode: 404,
     });
   });
 });

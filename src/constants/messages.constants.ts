@@ -266,3 +266,8 @@ export const ADMIN_USER_SUSPENDED_MESSAGE = 'User suspended successfully.';
 
 export const ADMIN_USER_SELF_SUSPEND_FORBIDDEN_MESSAGE =
   'You cannot suspend your own account.';
+
+export const ADMIN_USER_REACTIVATE_SUMMARY =
+  'Reactivate a suspended platform user (Super Admin)';
+
+export const ADMIN_USER_REACTIVATED_MESSAGE = 'User reactivated successfully.';

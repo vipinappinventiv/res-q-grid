@@ -421,6 +421,71 @@ describe('AdminUsersService PostgreSQL integration', () => {
       );
     expect(leftoverPhoneSessions).toEqual([]);
   });
+
+  it('reactivates a suspended user without restoring sessions or memberships', async () => {
+    const membershipsBefore = await db
+      .select({
+        id: memberships.id,
+        status: memberships.status,
+        endedAt: memberships.endedAt,
+      })
+      .from(memberships)
+      .where(eq(memberships.userId, IDS.activeAda));
+
+    const sessionsBefore = await db
+      .select({
+        id: sessions.id,
+        revokedAt: sessions.revokedAt,
+      })
+      .from(sessions)
+      .where(eq(sessions.userId, IDS.activeAda));
+
+    const result = await service.reactivateUser(IDS.activeAda);
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: IDS.activeAda,
+        status: 'ACTIVE',
+        platformRole: 'USER',
+      }),
+    );
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+
+    const sessionsAfter = await db
+      .select({
+        id: sessions.id,
+        revokedAt: sessions.revokedAt,
+      })
+      .from(sessions)
+      .where(eq(sessions.userId, IDS.activeAda));
+    expect(sessionsAfter).toEqual(sessionsBefore);
+    expect(sessionsAfter.every((session) => session.revokedAt !== null)).toBe(
+      true,
+    );
+
+    const membershipsAfter = await db
+      .select({
+        id: memberships.id,
+        status: memberships.status,
+        endedAt: memberships.endedAt,
+      })
+      .from(memberships)
+      .where(eq(memberships.userId, IDS.activeAda));
+    expect(membershipsAfter).toEqual(membershipsBefore);
+
+    const again = await service.reactivateUser(IDS.activeAda);
+    expect(again.status).toBe('ACTIVE');
+    expect(again.updatedAt).toEqual(result.updatedAt);
+
+    await Promise.all([
+      service.reactivateUser(IDS.phoneMatch),
+      service.reactivateUser(IDS.phoneMatch),
+    ]);
+    expect((await service.getUserById(IDS.phoneMatch)).status).toBe('ACTIVE');
+
+    await expect(
+      service.reactivateUser('0e111111-1111-4111-8111-111111111199'),
+    ).rejects.toThrow(USER_NOT_FOUND_MESSAGE);
+  });
 });
 
 async function resolveSuspendActorId(
@@ -593,6 +658,16 @@ async function seedAdminUsersIntegrationData(
 async function cleanupAdminUsersIntegrationData(
   db: PostgresJsDatabase<typeof schema>,
 ): Promise<void> {
+  await db
+    .delete(sessions)
+    .where(
+      inArray(sessions.tokenHash, [
+        'hash-active-session-ada-1',
+        'hash-active-session-ada-2',
+        'hash-revoked-session-ada',
+        'hash-active-session-phone',
+      ]),
+    );
   await db.delete(sessions).where(inArray(sessions.id, [...SESSION_IDS]));
   await db
     .delete(memberships)

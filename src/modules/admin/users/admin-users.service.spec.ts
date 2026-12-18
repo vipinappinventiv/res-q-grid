@@ -418,6 +418,91 @@ describe('AdminUsersService', () => {
       expect(state.sessions[0]?.revokedAt).toBeNull();
     });
   });
+
+  describe('reactivateUser', () => {
+    const targetId = '11111111-1111-4111-8111-111111111111';
+    const createdAt = new Date('2026-12-17T10:00:00.000Z');
+    const priorRevokedAt = new Date('2026-12-16T10:00:00.000Z');
+
+    it('reactivates a suspended user without touching sessions', async () => {
+      const { service, state } = buildSuspendService({
+        user: {
+          id: targetId,
+          fullName: 'Ada Lovelace',
+          email: 'ada@example.com',
+          phone: '+14155552671',
+          platformRole: 'USER',
+          status: 'SUSPENDED',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+          passwordHash: 'should-never-leak',
+        },
+        sessions: [
+          {
+            id: 'session-revoked',
+            userId: targetId,
+            revokedAt: priorRevokedAt,
+          },
+        ],
+      });
+
+      const result = await service.reactivateUser(targetId);
+
+      expect(result).toMatchObject({
+        id: targetId,
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        createdAt,
+      });
+      expect(result.updatedAt).toBeInstanceOf(Date);
+      expect(result.updatedAt.getTime()).not.toBe(createdAt.getTime());
+      expect(state.user?.status).toBe('ACTIVE');
+      expect(state.userUpdateCount).toBe(1);
+      expect(state.sessions[0]?.revokedAt).toEqual(priorRevokedAt);
+      expect(JSON.stringify(result)).not.toContain('passwordHash');
+      expect(JSON.stringify(result)).not.toContain('should-never-leak');
+    });
+
+    it('is idempotent for an already active user', async () => {
+      const { service, state } = buildSuspendService({
+        user: {
+          id: targetId,
+          fullName: 'Ada Lovelace',
+          email: 'ada@example.com',
+          phone: '+14155552671',
+          platformRole: 'USER',
+          status: 'ACTIVE',
+          otpVerifiedAt: null,
+          profilePicUrl: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+        sessions: [],
+      });
+
+      const result = await service.reactivateUser(targetId);
+
+      expect(result.status).toBe('ACTIVE');
+      expect(result.updatedAt).toEqual(createdAt);
+      expect(state.userUpdateCount).toBe(0);
+    });
+
+    it('rejects a missing user with HTTP 404', async () => {
+      const { service } = buildSuspendService({
+        user: undefined,
+        sessions: [],
+      });
+
+      await expect(service.reactivateUser(targetId)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(service.reactivateUser(targetId)).rejects.toThrow(
+        USER_NOT_FOUND_MESSAGE,
+      );
+    });
+  });
 });
 
 function listRow(index: number) {

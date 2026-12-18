@@ -9,6 +9,7 @@ describe('AdminUsersController', () => {
     getUserById: jest.Mock;
     getUserOrganizations: jest.Mock;
     suspendUser: jest.Mock;
+    reactivateUser: jest.Mock;
   };
   let controller: AdminUsersController;
 
@@ -45,6 +46,18 @@ describe('AdminUsersController', () => {
         profilePicUrl: null,
         createdAt: new Date('2026-12-17T10:00:00.000Z'),
         updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+      }),
+      reactivateUser: jest.fn().mockResolvedValue({
+        id: '11111111-1111-4111-8111-111111111111',
+        fullName: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+14155552671',
+        platformRole: 'USER',
+        status: 'ACTIVE',
+        otpVerifiedAt: null,
+        profilePicUrl: null,
+        createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-18T11:00:00.000Z'),
       }),
     };
     controller = new AdminUsersController(
@@ -105,5 +118,13 @@ describe('AdminUsersController', () => {
     await controller.suspendUser(auth, userId);
 
     expect(adminUsers.suspendUser).toHaveBeenCalledWith(actorId, userId);
+  });
+
+  it('reactivates a user by id', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+
+    await controller.reactivateUser(userId);
+
+    expect(adminUsers.reactivateUser).toHaveBeenCalledWith(userId);
   });
 });

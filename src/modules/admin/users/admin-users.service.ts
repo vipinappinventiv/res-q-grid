@@ -320,6 +320,45 @@ export class AdminUsersService {
     });
   }
 
+  /**
+   * Reactivates a suspended platform user.
+   * Idempotent when already ACTIVE (no write). Does not restore revoked sessions
+   * or change memberships / platformRole.
+   */
+  async reactivateUser(userId: string): Promise<AdminUserListItem> {
+    return this.database.db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select(adminUserSelect)
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1)
+        .for('update');
+
+      if (locked === undefined) {
+        throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
+      }
+
+      if (locked.status === 'ACTIVE') {
+        return toAdminUserListItem(locked);
+      }
+
+      const [updated] = await tx
+        .update(users)
+        .set({
+          status: 'ACTIVE',
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, userId))
+        .returning(adminUserSelect);
+
+      if (updated === undefined) {
+        throw new NotFoundException(USER_NOT_FOUND_MESSAGE);
+      }
+
+      return toAdminUserListItem(updated);
+    });
+  }
+
   private async assertUserExists(userId: string): Promise<void> {
     const found = await this.database.db
       .select({ id: users.id })
