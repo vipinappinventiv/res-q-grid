@@ -313,3 +313,24 @@ export const ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE =
 
 export const ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE =
   'Suspended organizations cannot be rejected.';
+
+export const ADMIN_ORGANIZATIONS_STATUS_SUMMARY =
+  'Update organization status (Super Admin)';
+
+export const ADMIN_ORGANIZATIONS_SUSPENDED_MESSAGE =
+  'Organization suspended successfully.';
+
+export const ADMIN_ORGANIZATIONS_REACTIVATED_MESSAGE =
+  'Organization reactivated successfully.';
+
+export const ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE =
+  'Pending organizations cannot be suspended.';
+
+export const ADMIN_ORGANIZATIONS_STATUS_PENDING_REACTIVATE_CONFLICT_MESSAGE =
+  'Pending organizations cannot be reactivated.';
+
+export const ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE =
+  'Rejected organizations cannot be suspended.';
+
+export const ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE =
+  'Rejected organizations cannot be reactivated.';

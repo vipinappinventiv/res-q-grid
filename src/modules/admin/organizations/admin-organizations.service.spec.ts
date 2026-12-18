@@ -16,6 +16,10 @@ import {
   ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_PENDING_REACTIVATE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
@@ -510,6 +514,218 @@ describe('AdminOrganizationsService', () => {
       await expect(service.rejectOrganization(organizationId)).rejects.toThrow(
         ORGANIZATION_NOT_FOUND_MESSAGE,
       );
+    });
+  });
+
+  describe('updateOrganizationStatus', () => {
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+    const createdAt = new Date('2026-12-17T10:00:00.000Z');
+    const approvedAt = new Date('2026-12-16T10:00:00.000Z');
+    const approverId = '44444444-4444-4444-8444-444444444444';
+
+    it('suspends an ACTIVE organization', async () => {
+      const { service, state, database } = buildMutationService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt,
+          approvedByUserId: approverId,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.updateOrganizationStatus(
+        organizationId,
+        'SUSPEND',
+      );
+
+      expect(result).toMatchObject({
+        id: organizationId,
+        status: 'SUSPENDED',
+        approvedAt,
+        approvedByUserId: approverId,
+      });
+      expect(result.updatedAt.getTime()).not.toBe(createdAt.getTime());
+      expect(state.organizationUpdateCount).toBe(1);
+      expect(database.db.transaction).toHaveBeenCalledTimes(1);
+      expect(state.usedForUpdate).toBe(true);
+    });
+
+    it('is idempotent when already SUSPENDED', async () => {
+      const { service, state } = buildMutationService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'SUSPENDED',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt,
+          approvedByUserId: approverId,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.updateOrganizationStatus(
+        organizationId,
+        'SUSPEND',
+      );
+
+      expect(result).toMatchObject({
+        status: 'SUSPENDED',
+        approvedAt,
+        approvedByUserId: approverId,
+        updatedAt: createdAt,
+      });
+      expect(state.organizationUpdateCount).toBe(0);
+    });
+
+    it('reactivates a SUSPENDED organization without changing approval metadata', async () => {
+      const { service, state } = buildMutationService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'SUSPENDED',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt,
+          approvedByUserId: approverId,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.updateOrganizationStatus(
+        organizationId,
+        'REACTIVATE',
+      );
+
+      expect(result).toMatchObject({
+        status: 'ACTIVE',
+        approvedAt,
+        approvedByUserId: approverId,
+      });
+      expect(result.updatedAt.getTime()).not.toBe(createdAt.getTime());
+      expect(state.organizationUpdateCount).toBe(1);
+    });
+
+    it('is idempotent when already ACTIVE on REACTIVATE', async () => {
+      const { service, state } = buildMutationService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'ACTIVE',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt,
+          approvedByUserId: approverId,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = await service.updateOrganizationStatus(
+        organizationId,
+        'REACTIVATE',
+      );
+
+      expect(result).toMatchObject({
+        status: 'ACTIVE',
+        approvedAt,
+        approvedByUserId: approverId,
+        updatedAt: createdAt,
+      });
+      expect(state.organizationUpdateCount).toBe(0);
+    });
+
+    it.each([
+      ['SUSPEND', ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE],
+      [
+        'REACTIVATE',
+        ADMIN_ORGANIZATIONS_STATUS_PENDING_REACTIVATE_CONFLICT_MESSAGE,
+      ],
+    ] as const)(
+      'returns 409 for PENDING_VERIFICATION on %s',
+      async (action, message) => {
+        const { service, state } = buildMutationService({
+          organization: {
+            id: organizationId,
+            name: 'ABC Restaurant',
+            type: 'RESTAURANT',
+            capability: 'DONATE',
+            status: 'PENDING_VERIFICATION',
+            registrationNumber: null,
+            createdByUserId: '11111111-1111-4111-8111-111111111111',
+            approvedAt: null,
+            approvedByUserId: null,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        });
+
+        await expect(
+          service.updateOrganizationStatus(organizationId, action),
+        ).rejects.toBeInstanceOf(ConflictException);
+        await expect(
+          service.updateOrganizationStatus(organizationId, action),
+        ).rejects.toThrow(message);
+        expect(state.organizationUpdateCount).toBe(0);
+      },
+    );
+
+    it.each([
+      ['SUSPEND', ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE],
+      [
+        'REACTIVATE',
+        ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE,
+      ],
+    ] as const)('returns 409 for REJECTED on %s', async (action, message) => {
+      const { service, state } = buildMutationService({
+        organization: {
+          id: organizationId,
+          name: 'ABC Restaurant',
+          type: 'RESTAURANT',
+          capability: 'DONATE',
+          status: 'REJECTED',
+          registrationNumber: null,
+          createdByUserId: '11111111-1111-4111-8111-111111111111',
+          approvedAt: null,
+          approvedByUserId: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      await expect(
+        service.updateOrganizationStatus(organizationId, action),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.updateOrganizationStatus(organizationId, action),
+      ).rejects.toThrow(message);
+      expect(state.organizationUpdateCount).toBe(0);
+    });
+
+    it('rejects a missing organization with HTTP 404', async () => {
+      const { service } = buildMutationService({ organization: undefined });
+
+      await expect(
+        service.updateOrganizationStatus(organizationId, 'SUSPEND'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        service.updateOrganizationStatus(organizationId, 'SUSPEND'),
+      ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
     });
   });
 });

@@ -16,6 +16,10 @@ import {
   ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_PENDING_REACTIVATE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
@@ -25,6 +29,7 @@ import type {
   AdminOrganizationStatusFilter,
   AdminOrganizationTypeFilter,
 } from '../dto/list-admin-organizations-query.dto';
+import type { AdminOrganizationStatusAction } from '../dto/update-admin-organization-status.dto';
 import {
   decodeAdminOrganizationsCursor,
   encodeAdminOrganizationsCursor,
@@ -282,6 +287,89 @@ export class AdminOrganizationsService {
         .set({
           status: 'REJECTED',
           updatedAt: now,
+        })
+        .where(eq(organizations.id, organizationId))
+        .returning(adminOrganizationSelect);
+
+      if (updated === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      return toAdminOrganizationListItem(updated);
+    });
+  }
+
+  /**
+   * Suspends or reactivates an organization. PENDING_VERIFICATION and REJECTED
+   * organizations cannot change status through this path. Idempotent when the
+   * organization is already in the target status.
+   */
+  async updateOrganizationStatus(
+    organizationId: string,
+    action: AdminOrganizationStatusAction,
+  ): Promise<AdminOrganizationListItem> {
+    return this.database.db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select(adminOrganizationSelect)
+        .from(organizations)
+        .where(eq(organizations.id, organizationId))
+        .limit(1)
+        .for('update');
+
+      if (locked === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      if (action === 'SUSPEND') {
+        if (locked.status === 'PENDING_VERIFICATION') {
+          throw new ConflictException(
+            ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
+          );
+        }
+        if (locked.status === 'REJECTED') {
+          throw new ConflictException(
+            ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE,
+          );
+        }
+        if (locked.status === 'SUSPENDED') {
+          return toAdminOrganizationListItem(locked);
+        }
+
+        const [updated] = await tx
+          .update(organizations)
+          .set({
+            status: 'SUSPENDED',
+            updatedAt: new Date(),
+          })
+          .where(eq(organizations.id, organizationId))
+          .returning(adminOrganizationSelect);
+
+        if (updated === undefined) {
+          throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+        }
+
+        return toAdminOrganizationListItem(updated);
+      }
+
+      if (locked.status === 'PENDING_VERIFICATION') {
+        throw new ConflictException(
+          ADMIN_ORGANIZATIONS_STATUS_PENDING_REACTIVATE_CONFLICT_MESSAGE,
+        );
+      }
+      if (locked.status === 'REJECTED') {
+        throw new ConflictException(
+          ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE,
+        );
+      }
+      if (locked.status === 'ACTIVE') {
+        return toAdminOrganizationListItem(locked);
+      }
+
+      const [updated] = await tx
+        .update(organizations)
+        .set({
+          status: 'ACTIVE',
+          updatedAt: new Date(),
         })
         .where(eq(organizations.id, organizationId))
         .returning(adminOrganizationSelect);

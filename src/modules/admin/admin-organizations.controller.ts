@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -7,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -20,7 +22,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { ResponseMessage } from '../../common/response/response.interceptor';
+import type { Response } from 'express';
+import {
+  ResponseMessage,
+  setResponseMessage,
+} from '../../common/response/response.interceptor';
 import {
   ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_APPROVE_SUMMARY,
@@ -29,9 +35,13 @@ import {
   ADMIN_ORGANIZATIONS_DETAIL_SUMMARY,
   ADMIN_ORGANIZATIONS_FETCHED_MESSAGE,
   ADMIN_ORGANIZATIONS_LIST_SUMMARY,
+  ADMIN_ORGANIZATIONS_REACTIVATED_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_SUMMARY,
   ADMIN_ORGANIZATIONS_REJECTED_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_SUMMARY,
+  ADMIN_ORGANIZATIONS_SUSPENDED_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   SESSION_UNAUTHORIZED_MESSAGE,
   SUPER_ADMIN_FORBIDDEN_MESSAGE,
@@ -40,6 +50,7 @@ import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { SuperAdminGuard } from '../auth/super-admin.guard';
 import { ListAdminOrganizationsQueryDto } from './dto/list-admin-organizations-query.dto';
+import { UpdateAdminOrganizationStatusDto } from './dto/update-admin-organization-status.dto';
 import {
   AdminOrganizationsService,
   type AdminOrganizationListItem,
@@ -72,6 +83,12 @@ const ADMIN_ORGANIZATION_REJECTED_EXAMPLE = {
   ...ADMIN_ORGANIZATION_EXAMPLE,
   status: 'REJECTED',
   updatedAt: '2026-12-18T10:00:00.000Z',
+} as const;
+
+const ADMIN_ORGANIZATION_SUSPENDED_EXAMPLE = {
+  ...ADMIN_ORGANIZATION_APPROVED_EXAMPLE,
+  status: 'SUSPENDED',
+  updatedAt: '2026-12-18T11:00:00.000Z',
 } as const;
 
 @ApiTags('Admin')
@@ -283,6 +300,96 @@ export class AdminOrganizationsController {
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
   ): Promise<AdminOrganizationListItem> {
     return this.adminOrganizations.rejectOrganization(organizationId);
+  }
+
+  @Patch(':organizationId/status')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard, SuperAdminGuard)
+  @ApiOperation({
+    summary: ADMIN_ORGANIZATIONS_STATUS_SUMMARY,
+    description:
+      'Suspends an ACTIVE organization or reactivates a SUSPENDED organization. PENDING_VERIFICATION and REJECTED organizations cannot change status through this endpoint. Idempotent when already in the target status.',
+  })
+  @ApiOkResponse({
+    description:
+      'Organization status updated (or already in the requested state). Message depends on action.',
+    schema: {
+      example: {
+        success: true,
+        message: ADMIN_ORGANIZATIONS_SUSPENDED_MESSAGE,
+        data: ADMIN_ORGANIZATION_SUSPENDED_EXAMPLE,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated caller is not a Super Admin.',
+    schema: {
+      example: {
+        success: false,
+        message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Invalid organizationId UUID, missing/invalid action, or unexpected body properties.',
+    schema: {
+      example: {
+        success: false,
+        message:
+          'action must be one of the following values: SUSPEND, REACTIVATE',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'No organization exists for the given organizationId.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization status does not allow the requested action (PENDING_VERIFICATION or REJECTED).',
+    schema: {
+      example: {
+        success: false,
+        message: ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  async updateOrganizationStatus(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Body() body: UpdateAdminOrganizationStatusDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<AdminOrganizationListItem> {
+    const result = await this.adminOrganizations.updateOrganizationStatus(
+      organizationId,
+      body.action,
+    );
+    setResponseMessage(
+      response,
+      body.action === 'SUSPEND'
+        ? ADMIN_ORGANIZATIONS_SUSPENDED_MESSAGE
+        : ADMIN_ORGANIZATIONS_REACTIVATED_MESSAGE,
+    );
+    return result;
   }
 
   @Get(':organizationId')

@@ -15,6 +15,10 @@ import {
   ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_PENDING_REACTIVATE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
@@ -40,6 +44,10 @@ const IDS = {
   restaurantRejected: '0f222222-2222-4222-8222-222222222225',
   restaurantForReject: '0f222222-2222-4222-8222-222222222226',
   restaurantConcurrent: '0f222222-2222-4222-8222-222222222227',
+  restaurantStatusActive: '0f222222-2222-4222-8222-222222222228',
+  restaurantStatusSuspended: '0f222222-2222-4222-8222-222222222229',
+  restaurantStatusPending: '0f222222-2222-4222-8222-22222222222a',
+  restaurantStatusConcurrent: '0f222222-2222-4222-8222-22222222222b',
 } as const;
 
 const USER_IDS = [IDS.creator] as const;
@@ -51,6 +59,10 @@ const ORGANIZATION_IDS = [
   IDS.restaurantRejected,
   IDS.restaurantForReject,
   IDS.restaurantConcurrent,
+  IDS.restaurantStatusActive,
+  IDS.restaurantStatusSuspended,
+  IDS.restaurantStatusPending,
+  IDS.restaurantStatusConcurrent,
 ] as const;
 
 describe('AdminOrganizationsService PostgreSQL integration', () => {
@@ -450,6 +462,97 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
     }
     expect(JSON.stringify(finalState)).not.toContain('rejectionReason');
   });
+
+  it('suspends and reactivates organizations with idempotent repeats', async () => {
+    const before = await service.getOrganizationById(
+      IDS.restaurantStatusActive,
+    );
+    expect(before.status).toBe('ACTIVE');
+    expect(before.approvedAt).toBeInstanceOf(Date);
+    expect(before.approvedByUserId).toBe(IDS.creator);
+
+    const suspended = await service.updateOrganizationStatus(
+      IDS.restaurantStatusActive,
+      'SUSPEND',
+    );
+    expect(suspended.status).toBe('SUSPENDED');
+    expect(suspended.approvedAt).toEqual(before.approvedAt);
+    expect(suspended.approvedByUserId).toBe(IDS.creator);
+    expect(suspended.updatedAt.getTime()).toBeGreaterThan(
+      before.updatedAt.getTime(),
+    );
+
+    const suspendAgain = await service.updateOrganizationStatus(
+      IDS.restaurantStatusActive,
+      'SUSPEND',
+    );
+    expect(suspendAgain.status).toBe('SUSPENDED');
+    expect(suspendAgain.updatedAt).toEqual(suspended.updatedAt);
+
+    const reactivated = await service.updateOrganizationStatus(
+      IDS.restaurantStatusSuspended,
+      'REACTIVATE',
+    );
+    expect(reactivated.status).toBe('ACTIVE');
+    expect(reactivated.approvedAt).toBeInstanceOf(Date);
+    expect(reactivated.approvedByUserId).toBe(IDS.creator);
+
+    const reactivateAgain = await service.updateOrganizationStatus(
+      IDS.restaurantStatusSuspended,
+      'REACTIVATE',
+    );
+    expect(reactivateAgain.status).toBe('ACTIVE');
+    expect(reactivateAgain.updatedAt).toEqual(reactivated.updatedAt);
+    expect(reactivateAgain.approvedAt).toEqual(reactivated.approvedAt);
+  });
+
+  it('returns 409 for PENDING_VERIFICATION and REJECTED status actions', async () => {
+    await expect(
+      service.updateOrganizationStatus(IDS.restaurantStatusPending, 'SUSPEND'),
+    ).rejects.toThrow(
+      ADMIN_ORGANIZATIONS_STATUS_PENDING_SUSPEND_CONFLICT_MESSAGE,
+    );
+    await expect(
+      service.updateOrganizationStatus(
+        IDS.restaurantStatusPending,
+        'REACTIVATE',
+      ),
+    ).rejects.toThrow(
+      ADMIN_ORGANIZATIONS_STATUS_PENDING_REACTIVATE_CONFLICT_MESSAGE,
+    );
+
+    await expect(
+      service.updateOrganizationStatus(IDS.restaurantRejected, 'SUSPEND'),
+    ).rejects.toThrow(
+      ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE,
+    );
+    await expect(
+      service.updateOrganizationStatus(IDS.restaurantRejected, 'REACTIVATE'),
+    ).rejects.toThrow(
+      ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE,
+    );
+  });
+
+  it('keeps concurrent status updates consistent', async () => {
+    const outcomes = await Promise.allSettled([
+      service.updateOrganizationStatus(
+        IDS.restaurantStatusConcurrent,
+        'SUSPEND',
+      ),
+      service.updateOrganizationStatus(
+        IDS.restaurantStatusConcurrent,
+        'SUSPEND',
+      ),
+    ]);
+
+    expect(outcomes.every((item) => item.status === 'fulfilled')).toBe(true);
+
+    const finalState = await service.getOrganizationById(
+      IDS.restaurantStatusConcurrent,
+    );
+    expect(finalState.status).toBe('SUSPENDED');
+    expect(finalState.approvedByUserId).toBe(IDS.creator);
+  });
 });
 
 async function seedAdminOrganizationsIntegrationData(
@@ -541,6 +644,52 @@ async function seedAdminOrganizationsIntegrationData(
       status: 'PENDING_VERIFICATION',
       createdByUserId: IDS.creator,
       createdAt: new Date('2026-12-17T06:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.restaurantStatusActive,
+      name: `${SEARCH_TOKEN} Restaurant Status Active`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'ACTIVE',
+      approvedAt: now,
+      approvedByUserId: IDS.creator,
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T05:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.restaurantStatusSuspended,
+      name: `${SEARCH_TOKEN} Restaurant Status Suspended`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'SUSPENDED',
+      approvedAt: now,
+      approvedByUserId: IDS.creator,
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T04:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.restaurantStatusPending,
+      name: `${SEARCH_TOKEN} Restaurant Status Pending`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'PENDING_VERIFICATION',
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T03:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.restaurantStatusConcurrent,
+      name: `${SEARCH_TOKEN} Restaurant Status Concurrent`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'ACTIVE',
+      approvedAt: now,
+      approvedByUserId: IDS.creator,
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T02:00:00.000Z'),
       updatedAt: now,
     },
   ]);

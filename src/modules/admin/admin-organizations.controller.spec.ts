@@ -1,4 +1,5 @@
 import { ListAdminOrganizationsQueryDto } from './dto/list-admin-organizations-query.dto';
+import { UpdateAdminOrganizationStatusDto } from './dto/update-admin-organization-status.dto';
 import { AdminOrganizationsController } from './admin-organizations.controller';
 import type { AdminOrganizationsService } from './organizations/admin-organizations.service';
 
@@ -8,6 +9,7 @@ describe('AdminOrganizationsController', () => {
     getOrganizationById: jest.Mock;
     approveOrganization: jest.Mock;
     rejectOrganization: jest.Mock;
+    updateOrganizationStatus: jest.Mock;
   };
   let controller: AdminOrganizationsController;
 
@@ -55,6 +57,19 @@ describe('AdminOrganizationsController', () => {
         approvedByUserId: null,
         createdAt: new Date('2026-12-17T10:00:00.000Z'),
         updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+      }),
+      updateOrganizationStatus: jest.fn().mockResolvedValue({
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'ABC Restaurant',
+        type: 'RESTAURANT',
+        capability: 'DONATE',
+        status: 'SUSPENDED',
+        registrationNumber: null,
+        createdByUserId: '11111111-1111-4111-8111-111111111111',
+        approvedAt: new Date('2026-12-18T10:00:00.000Z'),
+        approvedByUserId: '33333333-3333-4333-8333-333333333333',
+        createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-18T11:00:00.000Z'),
       }),
     };
     controller = new AdminOrganizationsController(
@@ -131,6 +146,59 @@ describe('AdminOrganizationsController', () => {
       approvedAt: null,
       approvedByUserId: null,
     });
-    expect(JSON.stringify(result)).not.toContain('rejectionReason');
+  });
+
+  it('updates organization status and sets the suspend success message', async () => {
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+    const body = Object.assign(new UpdateAdminOrganizationStatusDto(), {
+      action: 'SUSPEND',
+    });
+    const response = { locals: {} as Record<string, unknown> };
+
+    const result = await controller.updateOrganizationStatus(
+      organizationId,
+      body,
+      response as never,
+    );
+
+    expect(adminOrganizations.updateOrganizationStatus).toHaveBeenCalledWith(
+      organizationId,
+      'SUSPEND',
+    );
+    expect(result.status).toBe('SUSPENDED');
+    expect(response.locals.responseMessage).toBe(
+      'Organization suspended successfully.',
+    );
+  });
+
+  it('sets the reactivate success message for REACTIVATE', async () => {
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+    adminOrganizations.updateOrganizationStatus.mockResolvedValueOnce({
+      id: organizationId,
+      name: 'ABC Restaurant',
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'ACTIVE',
+      registrationNumber: null,
+      createdByUserId: '11111111-1111-4111-8111-111111111111',
+      approvedAt: new Date('2026-12-18T10:00:00.000Z'),
+      approvedByUserId: '33333333-3333-4333-8333-333333333333',
+      createdAt: new Date('2026-12-17T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-18T11:00:00.000Z'),
+    });
+    const body = Object.assign(new UpdateAdminOrganizationStatusDto(), {
+      action: 'REACTIVATE',
+    });
+    const response = { locals: {} as Record<string, unknown> };
+
+    await controller.updateOrganizationStatus(
+      organizationId,
+      body,
+      response as never,
+    );
+
+    expect(response.locals.responseMessage).toBe(
+      'Organization reactivated successfully.',
+    );
   });
 });

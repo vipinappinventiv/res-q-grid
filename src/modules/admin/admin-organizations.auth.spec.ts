@@ -66,6 +66,11 @@ describe('AdminOrganizationsController authorization', () => {
   const rejectOrganization = jest
     .fn()
     .mockResolvedValue({ ...REJECTED_ORGANIZATION_RESPONSE });
+  const updateOrganizationStatus = jest.fn().mockResolvedValue({
+    ...APPROVED_ORGANIZATION_RESPONSE,
+    status: 'SUSPENDED',
+    updatedAt: new Date('2026-12-18T11:00:00.000Z'),
+  });
 
   beforeAll(async () => {
     const sessionAuthStub: CanActivate = {
@@ -92,6 +97,7 @@ describe('AdminOrganizationsController authorization', () => {
             getOrganizationById,
             approveOrganization,
             rejectOrganization,
+            updateOrganizationStatus,
           },
         },
       ],
@@ -120,12 +126,18 @@ describe('AdminOrganizationsController authorization', () => {
     getOrganizationById.mockClear();
     approveOrganization.mockClear();
     rejectOrganization.mockClear();
+    updateOrganizationStatus.mockClear();
     getOrganizationById.mockResolvedValue({ ...ORGANIZATION_RESPONSE });
     approveOrganization.mockResolvedValue({
       ...APPROVED_ORGANIZATION_RESPONSE,
     });
     rejectOrganization.mockResolvedValue({
       ...REJECTED_ORGANIZATION_RESPONSE,
+    });
+    updateOrganizationStatus.mockResolvedValue({
+      ...APPROVED_ORGANIZATION_RESPONSE,
+      status: 'SUSPENDED',
+      updatedAt: new Date('2026-12-18T11:00:00.000Z'),
     });
     authContext = undefined;
   });
@@ -347,6 +359,98 @@ describe('AdminOrganizationsController authorization', () => {
       /uuid/i,
     );
     expect(rejectOrganization).not.toHaveBeenCalled();
+  });
+
+  it('allows SUPER_ADMIN to access PATCH /admin/organizations/:organizationId/status', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/status`)
+      .send({ action: 'SUSPEND' })
+      .expect(200);
+
+    expect(updateOrganizationStatus).toHaveBeenCalledWith(
+      ORGANIZATION_ID,
+      'SUSPEND',
+    );
+  });
+
+  it('rejects unauthenticated status access with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/status`)
+      .send({ action: 'SUSPEND' })
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(updateOrganizationStatus).not.toHaveBeenCalled();
+  });
+
+  it('rejects a normal USER on status with HTTP 403', async () => {
+    authContext = authFor('USER');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/status`)
+      .send({ action: 'SUSPEND' })
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+      statusCode: 403,
+    });
+    expect(updateOrganizationStatus).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing action with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/status`)
+      .send({})
+      .expect(400);
+
+    expect(updateOrganizationStatus).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid action with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/status`)
+      .send({ action: 'APPROVE' })
+      .expect(400);
+
+    expect(updateOrganizationStatus).not.toHaveBeenCalled();
+  });
+
+  it('rejects unexpected status request properties with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/status`)
+      .send({ action: 'SUSPEND', reason: 'not allowed' })
+      .expect(400);
+
+    expect(updateOrganizationStatus).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid status organizationId UUID with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch('/admin/organizations/not-a-uuid/status')
+      .send({ action: 'SUSPEND' })
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+    });
+    expect(String((response.body as { message?: unknown }).message)).toMatch(
+      /uuid/i,
+    );
+    expect(updateOrganizationStatus).not.toHaveBeenCalled();
   });
 });
 

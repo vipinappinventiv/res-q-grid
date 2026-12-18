@@ -17,6 +17,7 @@ import {
   ADMIN_ORGANIZATIONS_DETAIL_SUMMARY,
   ADMIN_ORGANIZATIONS_LIST_SUMMARY,
   ADMIN_ORGANIZATIONS_REJECT_SUMMARY,
+  ADMIN_ORGANIZATIONS_STATUS_SUMMARY,
   ADMIN_USER_REACTIVATE_SUMMARY,
   ADMIN_USER_SUSPEND_SUMMARY,
   ADMIN_USERS_DETAIL_SUMMARY,
@@ -233,6 +234,13 @@ describe('OpenAPI (e2e)', () => {
           'patch',
         ),
       ).toBe(ADMIN_ORGANIZATIONS_REJECT_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/admin/organizations/{organizationId}/status`,
+          'patch',
+        ),
+      ).toBe(ADMIN_ORGANIZATIONS_STATUS_SUMMARY);
 
       const openApi = JSON.parse(spec.text) as {
         components?: { securitySchemes?: Record<string, unknown> };
