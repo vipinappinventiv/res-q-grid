@@ -12,6 +12,9 @@ import {
   ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_CURSOR_INVALID_MESSAGE,
+  ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import type { DatabaseService } from '../../../database/database.service';
@@ -35,6 +38,8 @@ const IDS = {
   householdActive: '0f222222-2222-4222-8222-222222222223',
   transportSuspended: '0f222222-2222-4222-8222-222222222224',
   restaurantRejected: '0f222222-2222-4222-8222-222222222225',
+  restaurantForReject: '0f222222-2222-4222-8222-222222222226',
+  restaurantConcurrent: '0f222222-2222-4222-8222-222222222227',
 } as const;
 
 const USER_IDS = [IDS.creator] as const;
@@ -44,6 +49,8 @@ const ORGANIZATION_IDS = [
   IDS.householdActive,
   IDS.transportSuspended,
   IDS.restaurantRejected,
+  IDS.restaurantForReject,
+  IDS.restaurantConcurrent,
 ] as const;
 
 describe('AdminOrganizationsService PostgreSQL integration', () => {
@@ -352,6 +359,97 @@ describe('AdminOrganizationsService PostgreSQL integration', () => {
       ),
     ).rejects.toThrow(ORGANIZATION_NOT_FOUND_MESSAGE);
   });
+
+  it('rejects a pending organization by status only', async () => {
+    const before = await service.getOrganizationById(IDS.restaurantForReject);
+    expect(before.status).toBe('PENDING_VERIFICATION');
+    expect(before.approvedAt).toBeNull();
+    expect(before.approvedByUserId).toBeNull();
+
+    const result = await service.rejectOrganization(IDS.restaurantForReject);
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: IDS.restaurantForReject,
+        status: 'REJECTED',
+        approvedAt: null,
+        approvedByUserId: null,
+      }),
+    );
+    expect(result.updatedAt.getTime()).toBeGreaterThan(
+      before.updatedAt.getTime(),
+    );
+    expect(JSON.stringify(result)).not.toContain('rejectionReason');
+    expect(JSON.stringify(result)).not.toContain('rejectedAt');
+    expect(JSON.stringify(result)).not.toContain('rejectedByUserId');
+
+    const details = await service.getOrganizationById(IDS.restaurantForReject);
+    expect(details.status).toBe('REJECTED');
+    expect(JSON.stringify(details)).not.toContain('rejectionReason');
+
+    const listed = await service.listOrganizations({
+      q: `${SEARCH_TOKEN} Restaurant For Reject`,
+    });
+    expect(listed.items).toHaveLength(1);
+    expect(listed.items[0]?.status).toBe('REJECTED');
+    expect(JSON.stringify(listed)).not.toContain('rejectionReason');
+  });
+
+  it('returns 409 on repeated rejection', async () => {
+    await expect(
+      service.rejectOrganization(IDS.restaurantForReject),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.rejectOrganization(IDS.restaurantForReject),
+    ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE);
+  });
+
+  it('cannot approve an organization after rejection', async () => {
+    await expect(
+      service.approveOrganization(IDS.creator, IDS.restaurantForReject),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.approveOrganization(IDS.creator, IDS.restaurantForReject),
+    ).rejects.toThrow(ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE);
+  });
+
+  it('returns 409 when rejecting ACTIVE or SUSPENDED organizations', async () => {
+    await expect(service.rejectOrganization(IDS.ngoActive)).rejects.toThrow(
+      ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
+    );
+
+    await expect(
+      service.rejectOrganization(IDS.transportSuspended),
+    ).rejects.toThrow(ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE);
+  });
+
+  it('keeps concurrent approve and reject results consistent', async () => {
+    const outcomes = await Promise.allSettled([
+      service.approveOrganization(IDS.creator, IDS.restaurantConcurrent),
+      service.rejectOrganization(IDS.restaurantConcurrent),
+    ]);
+
+    expect(outcomes.filter((item) => item.status === 'fulfilled')).toHaveLength(
+      1,
+    );
+    expect(outcomes.filter((item) => item.status === 'rejected')).toHaveLength(
+      1,
+    );
+
+    const finalState = await service.getOrganizationById(
+      IDS.restaurantConcurrent,
+    );
+
+    if (finalState.status === 'ACTIVE') {
+      expect(finalState.approvedAt).toBeInstanceOf(Date);
+      expect(finalState.approvedByUserId).toBe(IDS.creator);
+    } else {
+      expect(finalState.status).toBe('REJECTED');
+      expect(finalState.approvedAt).toBeNull();
+      expect(finalState.approvedByUserId).toBeNull();
+    }
+    expect(JSON.stringify(finalState)).not.toContain('rejectionReason');
+  });
 });
 
 async function seedAdminOrganizationsIntegrationData(
@@ -423,6 +521,26 @@ async function seedAdminOrganizationsIntegrationData(
       status: 'REJECTED',
       createdByUserId: IDS.creator,
       createdAt: new Date('2026-12-17T08:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.restaurantForReject,
+      name: `${SEARCH_TOKEN} Restaurant For Reject`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'PENDING_VERIFICATION',
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T07:00:00.000Z'),
+      updatedAt: now,
+    },
+    {
+      id: IDS.restaurantConcurrent,
+      name: `${SEARCH_TOKEN} Restaurant Concurrent`,
+      type: 'RESTAURANT',
+      capability: 'DONATE',
+      status: 'PENDING_VERIFICATION',
+      createdByUserId: IDS.creator,
+      createdAt: new Date('2026-12-17T06:00:00.000Z'),
       updatedAt: now,
     },
   ]);

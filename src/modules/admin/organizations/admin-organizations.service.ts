@@ -13,6 +13,9 @@ import {
 import {
   ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE,
   ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../../constants/messages.constants';
 import { DatabaseService } from '../../../database/database.service';
@@ -223,6 +226,61 @@ export class AdminOrganizationsService {
           status: 'ACTIVE',
           approvedAt: locked.approvedAt ?? now,
           approvedByUserId: locked.approvedByUserId ?? actorUserId,
+          updatedAt: now,
+        })
+        .where(eq(organizations.id, organizationId))
+        .returning(adminOrganizationSelect);
+
+      if (updated === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      return toAdminOrganizationListItem(updated);
+    });
+  }
+
+  /**
+   * Rejects a pending organization by status only. ACTIVE, already REJECTED,
+   * and SUSPENDED organizations cannot be rejected via this path.
+   */
+  async rejectOrganization(
+    organizationId: string,
+  ): Promise<AdminOrganizationListItem> {
+    return this.database.db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select(adminOrganizationSelect)
+        .from(organizations)
+        .where(eq(organizations.id, organizationId))
+        .limit(1)
+        .for('update');
+
+      if (locked === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      if (locked.status === 'ACTIVE') {
+        throw new ConflictException(
+          ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE,
+        );
+      }
+
+      if (locked.status === 'REJECTED') {
+        throw new ConflictException(
+          ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
+        );
+      }
+
+      if (locked.status === 'SUSPENDED') {
+        throw new ConflictException(
+          ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE,
+        );
+      }
+
+      const now = new Date();
+      const [updated] = await tx
+        .update(organizations)
+        .set({
+          status: 'REJECTED',
           updatedAt: now,
         })
         .where(eq(organizations.id, organizationId))

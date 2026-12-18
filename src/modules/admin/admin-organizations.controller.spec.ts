@@ -7,6 +7,7 @@ describe('AdminOrganizationsController', () => {
     listOrganizations: jest.Mock;
     getOrganizationById: jest.Mock;
     approveOrganization: jest.Mock;
+    rejectOrganization: jest.Mock;
   };
   let controller: AdminOrganizationsController;
 
@@ -39,6 +40,19 @@ describe('AdminOrganizationsController', () => {
         createdByUserId: '11111111-1111-4111-8111-111111111111',
         approvedAt: new Date('2026-12-18T10:00:00.000Z'),
         approvedByUserId: '33333333-3333-4333-8333-333333333333',
+        createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+      }),
+      rejectOrganization: jest.fn().mockResolvedValue({
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'ABC Restaurant',
+        type: 'RESTAURANT',
+        capability: 'DONATE',
+        status: 'REJECTED',
+        registrationNumber: null,
+        createdByUserId: '11111111-1111-4111-8111-111111111111',
+        approvedAt: null,
+        approvedByUserId: null,
         createdAt: new Date('2026-12-17T10:00:00.000Z'),
         updatedAt: new Date('2026-12-18T10:00:00.000Z'),
       }),
@@ -101,5 +115,22 @@ describe('AdminOrganizationsController', () => {
       status: 'ACTIVE',
       approvedByUserId: actorId,
     });
+  });
+
+  it('rejects an organization without a request body', async () => {
+    const organizationId = '22222222-2222-4222-8222-222222222222';
+
+    const result = await controller.rejectOrganization(organizationId);
+
+    expect(adminOrganizations.rejectOrganization).toHaveBeenCalledWith(
+      organizationId,
+    );
+    expect(result).toMatchObject({
+      id: organizationId,
+      status: 'REJECTED',
+      approvedAt: null,
+      approvedByUserId: null,
+    });
+    expect(JSON.stringify(result)).not.toContain('rejectionReason');
   });
 });

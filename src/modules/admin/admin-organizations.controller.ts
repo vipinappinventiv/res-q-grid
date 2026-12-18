@@ -29,6 +29,9 @@ import {
   ADMIN_ORGANIZATIONS_DETAIL_SUMMARY,
   ADMIN_ORGANIZATIONS_FETCHED_MESSAGE,
   ADMIN_ORGANIZATIONS_LIST_SUMMARY,
+  ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
+  ADMIN_ORGANIZATIONS_REJECT_SUMMARY,
+  ADMIN_ORGANIZATIONS_REJECTED_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   SESSION_UNAUTHORIZED_MESSAGE,
   SUPER_ADMIN_FORBIDDEN_MESSAGE,
@@ -62,6 +65,12 @@ const ADMIN_ORGANIZATION_APPROVED_EXAMPLE = {
   status: 'ACTIVE',
   approvedAt: '2026-12-18T10:00:00.000Z',
   approvedByUserId: '33333333-3333-4333-8333-333333333333',
+  updatedAt: '2026-12-18T10:00:00.000Z',
+} as const;
+
+const ADMIN_ORGANIZATION_REJECTED_EXAMPLE = {
+  ...ADMIN_ORGANIZATION_EXAMPLE,
+  status: 'REJECTED',
   updatedAt: '2026-12-18T10:00:00.000Z',
 } as const;
 
@@ -198,6 +207,82 @@ export class AdminOrganizationsController {
       auth.userId,
       organizationId,
     );
+  }
+
+  @Patch(':organizationId/reject')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard, SuperAdminGuard)
+  @ApiOperation({
+    summary: ADMIN_ORGANIZATIONS_REJECT_SUMMARY,
+    description:
+      'Rejects a PENDING_VERIFICATION organization by setting status to REJECTED. ACTIVE, already REJECTED, and SUSPENDED organizations cannot be rejected. No request body.',
+  })
+  @ApiOkResponse({
+    description: 'Organization rejected. Sets status to REJECTED.',
+    schema: {
+      example: {
+        success: true,
+        message: ADMIN_ORGANIZATIONS_REJECTED_MESSAGE,
+        data: ADMIN_ORGANIZATION_REJECTED_EXAMPLE,
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated caller is not a Super Admin.',
+    schema: {
+      example: {
+        success: false,
+        message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: 'Validation failed (uuid is expected)',
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'No organization exists for the given organizationId.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization status does not allow rejection (ACTIVE, REJECTED, or SUSPENDED).',
+    schema: {
+      example: {
+        success: false,
+        message: ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ADMIN_ORGANIZATIONS_REJECTED_MESSAGE)
+  rejectOrganization(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ): Promise<AdminOrganizationListItem> {
+    return this.adminOrganizations.rejectOrganization(organizationId);
   }
 
   @Get(':organizationId')

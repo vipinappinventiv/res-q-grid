@@ -44,6 +44,12 @@ const APPROVED_ORGANIZATION_RESPONSE = {
   updatedAt: new Date('2026-12-18T10:00:00.000Z'),
 } as const;
 
+const REJECTED_ORGANIZATION_RESPONSE = {
+  ...ORGANIZATION_RESPONSE,
+  status: 'REJECTED',
+  updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+} as const;
+
 describe('AdminOrganizationsController authorization', () => {
   let app: INestApplication;
   let authContext: AuthenticatedSessionContext | undefined;
@@ -57,6 +63,9 @@ describe('AdminOrganizationsController authorization', () => {
   const approveOrganization = jest
     .fn()
     .mockResolvedValue({ ...APPROVED_ORGANIZATION_RESPONSE });
+  const rejectOrganization = jest
+    .fn()
+    .mockResolvedValue({ ...REJECTED_ORGANIZATION_RESPONSE });
 
   beforeAll(async () => {
     const sessionAuthStub: CanActivate = {
@@ -82,6 +91,7 @@ describe('AdminOrganizationsController authorization', () => {
             listOrganizations,
             getOrganizationById,
             approveOrganization,
+            rejectOrganization,
           },
         },
       ],
@@ -109,9 +119,13 @@ describe('AdminOrganizationsController authorization', () => {
     listOrganizations.mockClear();
     getOrganizationById.mockClear();
     approveOrganization.mockClear();
+    rejectOrganization.mockClear();
     getOrganizationById.mockResolvedValue({ ...ORGANIZATION_RESPONSE });
     approveOrganization.mockResolvedValue({
       ...APPROVED_ORGANIZATION_RESPONSE,
+    });
+    rejectOrganization.mockResolvedValue({
+      ...REJECTED_ORGANIZATION_RESPONSE,
     });
     authContext = undefined;
   });
@@ -281,6 +295,58 @@ describe('AdminOrganizationsController authorization', () => {
       /uuid/i,
     );
     expect(approveOrganization).not.toHaveBeenCalled();
+  });
+
+  it('allows SUPER_ADMIN to access PATCH /admin/organizations/:organizationId/reject', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/reject`)
+      .expect(200);
+
+    expect(rejectOrganization).toHaveBeenCalledWith(ORGANIZATION_ID);
+  });
+
+  it('rejects unauthenticated reject access with HTTP 401', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/reject`)
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      message: SESSION_UNAUTHORIZED_MESSAGE,
+      statusCode: 401,
+    });
+    expect(rejectOrganization).not.toHaveBeenCalled();
+  });
+
+  it('rejects a normal USER on reject with HTTP 403', async () => {
+    authContext = authFor('USER');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch(`/admin/organizations/${ORGANIZATION_ID}/reject`)
+      .expect(403);
+
+    expect(response.body).toMatchObject({
+      message: SUPER_ADMIN_FORBIDDEN_MESSAGE,
+      statusCode: 403,
+    });
+    expect(rejectOrganization).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid reject organizationId UUID with HTTP 400', async () => {
+    authContext = authFor('SUPER_ADMIN');
+
+    const response = await request(app.getHttpServer() as App)
+      .patch('/admin/organizations/not-a-uuid/reject')
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+    });
+    expect(String((response.body as { message?: unknown }).message)).toMatch(
+      /uuid/i,
+    );
+    expect(rejectOrganization).not.toHaveBeenCalled();
   });
 });
 

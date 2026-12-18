@@ -298,3 +298,18 @@ export const ADMIN_ORGANIZATIONS_APPROVE_REJECTED_CONFLICT_MESSAGE =
 
 export const ADMIN_ORGANIZATIONS_APPROVE_SUSPENDED_CONFLICT_MESSAGE =
   'Suspended organizations cannot be approved directly.';
+
+export const ADMIN_ORGANIZATIONS_REJECT_SUMMARY =
+  'Reject a platform organization (Super Admin)';
+
+export const ADMIN_ORGANIZATIONS_REJECTED_MESSAGE =
+  'Organization rejected successfully.';
+
+export const ADMIN_ORGANIZATIONS_REJECT_ACTIVE_CONFLICT_MESSAGE =
+  'Active organizations cannot be rejected directly.';
+
+export const ADMIN_ORGANIZATIONS_REJECT_ALREADY_CONFLICT_MESSAGE =
+  'Organization has already been rejected.';
+
+export const ADMIN_ORGANIZATIONS_REJECT_SUSPENDED_CONFLICT_MESSAGE =
+  'Suspended organizations cannot be rejected.';

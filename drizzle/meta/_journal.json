@@ -36,6 +36,20 @@
       "when": 1797517231969,
       "tag": "0004_organization_join_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797595223522,
+      "tag": "0005_organization_rejection_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797595493014,
+      "tag": "0006_drop_organization_rejection_metadata",
+      "breakpoints": true
     }
   ]
 }
