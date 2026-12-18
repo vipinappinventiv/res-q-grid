@@ -11,8 +11,8 @@ import { SESSION_UNAUTHORIZED_MESSAGE } from '../../constants/messages.constants
 import { DatabaseService } from '../../database/database.service';
 import { sessions, users } from '../../database/schema';
 import type {
-  AuthenticatedRequest,
   AuthenticatedSessionContext,
+  RequestWithOptionalAuth,
 } from './session-auth.types';
 
 @Injectable()
@@ -20,7 +20,9 @@ export class SessionAuthGuard implements CanActivate {
   constructor(private readonly database: DatabaseService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const request = context
+      .switchToHttp()
+      .getRequest<RequestWithOptionalAuth>();
     const token = extractBearerToken(request.headers.authorization);
 
     if (token === undefined) {
@@ -77,14 +79,30 @@ export class SessionAuthGuard implements CanActivate {
   }
 }
 
-/** Injects the authenticated session context set by SessionAuthGuard. */
-//SessionAuthGuard request ko authenticate karta hai, aur CurrentAuth us authenticated user ka data Controller ke method tak pahunchata hai.
+/**
+ * Injects the authenticated session context set by SessionAuthGuard.
+ * Return type stays non-optional for controllers that use `@UseGuards(SessionAuthGuard)`.
+ * If `request.auth` is missing (guard omitted or mis-ordered), rejects with 401
+ * instead of returning an unsafe undefined value.
+ */
 export const CurrentAuth = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthenticatedSessionContext => {
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    return request.auth;
+    const request = context
+      .switchToHttp()
+      .getRequest<RequestWithOptionalAuth>();
+    return requireAuthenticatedSession(request);
   },
 );
+
+/** Resolves auth for CurrentAuth; exported for unit tests. */
+export function requireAuthenticatedSession(
+  request: Pick<RequestWithOptionalAuth, 'auth'>,
+): AuthenticatedSessionContext {
+  if (request.auth === undefined) {
+    throw new UnauthorizedException(SESSION_UNAUTHORIZED_MESSAGE);
+  }
+  return request.auth;
+}
 
 function extractBearerToken(authorization: unknown): string | undefined {
   if (typeof authorization !== 'string') {

@@ -17,6 +17,14 @@ export interface AuthenticatedSessionContext {
   user: AuthenticatedUser;
 }
 
+/**
+ * Incoming HTTP request that may carry session auth after SessionAuthGuard runs.
+ * Prefer {@link AuthenticatedRequest} once the guard has attached `auth`.
+ */
+export type RequestWithOptionalAuth = Request & {
+  auth?: AuthenticatedSessionContext;
+};
+
 /** HTTP request after SessionAuthGuard has validated the Bearer session. */
 export type AuthenticatedRequest = Request & {
   auth: AuthenticatedSessionContext;
