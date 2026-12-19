@@ -1,9 +1,14 @@
-import { RATE_LIMIT_KEY_PREFIX } from '../common/rate-limit/rate-limit.constants';
-import {
-  OTP_KEY_PREFIX,
-  OTP_RESEND_COOLDOWN_KEY_PREFIX,
-} from '../constants/otp.constants';
-import { PASSWORD_RESET_TOKEN_KEY_PREFIX } from '../constants/password-reset.constants';
+/** Redis key namespace: otp:{purpose}:{userId} */
+const OTP_KEY_PREFIX = 'otp';
+
+/** Redis key namespace: otp:resend-cooldown:{purpose}:{userId} */
+const OTP_RESEND_COOLDOWN_KEY_PREFIX = 'otp:resend-cooldown';
+
+/** Redis key namespace: password-reset:{tokenHash} */
+const PASSWORD_RESET_TOKEN_KEY_PREFIX = 'password-reset';
+
+/** Redis key namespace: rate-limit:{policyName}:{identityHmac} */
+const RATE_LIMIT_KEY_PREFIX = 'rate-limit';
 
 /** Builds the Redis key for a user OTP of a given purpose. */
 export function otpRedisKey(userId: string, purpose: string): string {

@@ -3,9 +3,6 @@ export { PASSWORD_RESET_TOKEN_TTL_SECONDS } from '../redis/redis.ttl';
 /** Opaque reset token byte length before encoding. */
 export const PASSWORD_RESET_TOKEN_BYTES = 32;
 
-/** Redis key namespace: password-reset:{tokenHash} */
-export const PASSWORD_RESET_TOKEN_KEY_PREFIX = 'password-reset';
-
 /**
  * Atomically read and delete a password-reset token key.
  * KEYS[1] = reset token key.

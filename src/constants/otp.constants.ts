@@ -3,12 +3,6 @@ export {
   OTP_TTL_SECONDS,
 } from '../redis/redis.ttl';
 
-/** Redis key namespace: otp:{purpose}:{userId} */
-export const OTP_KEY_PREFIX = 'otp';
-
-/** Redis key namespace: otp:resend-cooldown:{purpose}:{userId} */
-export const OTP_RESEND_COOLDOWN_KEY_PREFIX = 'otp:resend-cooldown';
-
 /** OTP purpose for registration email verification. */
 export const OTP_PURPOSE_REGISTRATION = 'registration';
 

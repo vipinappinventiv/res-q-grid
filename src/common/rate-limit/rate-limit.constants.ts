@@ -1,9 +1,6 @@
 /** Nest metadata key for `@RateLimit()` policy configuration. */
 export const RATE_LIMIT_METADATA_KEY = 'resqgrid:rate-limit';
 
-/** Redis key namespace: rate-limit:{policyName}:{identityHmac} */
-export const RATE_LIMIT_KEY_PREFIX = 'rate-limit';
-
 /** Minimum length for RATE_LIMIT_HASH_SECRET. */
 export const RATE_LIMIT_HASH_SECRET_MIN_LENGTH = 32;
 
