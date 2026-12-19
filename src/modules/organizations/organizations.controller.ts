@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -36,8 +38,19 @@ import {
   ORGANIZATION_DETAIL_SUMMARY,
   ORGANIZATION_LEAVE_SUMMARY,
   ORGANIZATION_LEFT_MESSAGE,
+  ORGANIZATION_LOCATION_DELETED_MESSAGE,
+  ORGANIZATION_LOCATION_DELETE_SUMMARY,
+  ORGANIZATION_LOCATION_DETAIL_SUMMARY,
+  ORGANIZATION_LOCATION_FETCHED_MESSAGE,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE,
+  ORGANIZATION_LOCATION_MUTATION_STATUS_CONFLICT_MESSAGE,
   ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE,
+  ORGANIZATION_LOCATION_UPDATED_MESSAGE,
+  ORGANIZATION_LOCATION_UPDATE_EMPTY_MESSAGE,
+  ORGANIZATION_LOCATION_UPDATE_SUMMARY,
+  ORGANIZATION_LOCATIONS_FETCHED_MESSAGE,
+  ORGANIZATION_LOCATIONS_LIST_SUMMARY,
   ORGANIZATION_NOT_FOUND_MESSAGE,
   ORGANIZATION_OWNER_LEAVE_CONFLICT_MESSAGE,
   ORGANIZATION_TYPES_SUCCESS_MESSAGE,
@@ -56,6 +69,7 @@ import { CurrentAuth, SessionAuthGuard } from '../auth/session-auth.guard';
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { CreateOrganizationLocationDto } from './dto/create-organization-location.dto';
+import { UpdateOrganizationLocationDto } from './dto/update-organization-location.dto';
 import { GetOrganizationDetailQueryDto } from './dto/get-organization-detail-query.dto';
 import { SearchOrganizationsDto } from './dto/search-organizations.dto';
 import {
@@ -72,12 +86,32 @@ import {
   type CreateOrganizationLocationResult,
   type CreateOrganizationResult,
   type OrganizationDetailResult,
+  type OrganizationLocationResult,
+  type OrganizationLocationsListResult,
   type OrganizationTypesResult,
 } from './organizations.service';
 import {
   OrganizationSearchService,
   type OrganizationSearchApiResult,
 } from './search/organization-search.service';
+
+const ORGANIZATION_LOCATION_EXAMPLE = {
+  id: '44444444-4444-4444-8444-444444444444',
+  organizationId: '22222222-2222-4222-8222-222222222222',
+  name: 'Main Kitchen',
+  addressLine1: '12 MG Road',
+  addressLine2: null,
+  city: 'Bengaluru',
+  state: 'Karnataka',
+  postalCode: '560001',
+  country: 'IN',
+  latitude: 12.9716,
+  longitude: 77.5946,
+  isPrimary: true,
+  status: 'ACTIVE',
+  createdAt: '2026-12-12T10:00:00.000Z',
+  updatedAt: '2026-12-12T10:00:00.000Z',
+} as const;
 
 @ApiTags('Organizations')
 @Controller('organizations')
@@ -507,22 +541,7 @@ export class OrganizationsController {
         success: true,
         message: CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
         data: {
-          location: {
-            id: '44444444-4444-4444-8444-444444444444',
-            organizationId: '22222222-2222-4222-8222-222222222222',
-            name: 'Main Kitchen',
-            addressLine1: '12 MG Road',
-            addressLine2: null,
-            city: 'Bengaluru',
-            state: 'Karnataka',
-            postalCode: '560001',
-            country: 'IN',
-            latitude: 12.9716,
-            longitude: 77.5946,
-            isPrimary: true,
-            status: 'ACTIVE',
-            createdAt: '2026-12-12T10:00:00.000Z',
-          },
+          location: ORGANIZATION_LOCATION_EXAMPLE,
         },
       },
     },
@@ -533,6 +552,16 @@ export class OrganizationsController {
       example: {
         success: false,
         message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId UUID or location payload.',
+    schema: {
+      example: {
+        success: false,
+        message: VALIDATION_FAILED_MESSAGE,
         errors: [],
       },
     },
@@ -595,5 +624,284 @@ export class OrganizationsController {
     @Body() body: CreateOrganizationLocationDto,
   ): Promise<CreateOrganizationLocationResult> {
     return this.organizations.createLocation(auth, organizationId, body);
+  }
+
+  @Get(':organizationId/locations')
+  @UseGuards(SessionAuthGuard)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({ summary: ORGANIZATION_LOCATIONS_LIST_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'ACTIVE locations for an organization the caller belongs to. Primary first, then createdAt, then id.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_LOCATIONS_FETCHED_MESSAGE,
+        data: {
+          items: [ORGANIZATION_LOCATION_EXAMPLE],
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: VALIDATION_FAILED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'Organization missing or caller has no active membership.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_LOCATIONS_FETCHED_MESSAGE)
+  listLocations(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ): Promise<OrganizationLocationsListResult> {
+    return this.organizations.listLocations(auth, organizationId);
+  }
+
+  @Get(':organizationId/locations/:locationId')
+  @UseGuards(SessionAuthGuard)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({ summary: ORGANIZATION_LOCATION_DETAIL_SUMMARY })
+  @ApiOkResponse({
+    description: 'One ACTIVE location belonging to the organization.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_LOCATION_FETCHED_MESSAGE,
+        data: {
+          location: ORGANIZATION_LOCATION_EXAMPLE,
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId or locationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: VALIDATION_FAILED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Organization missing, caller has no active membership, or location is missing, inactive, or foreign.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_LOCATION_FETCHED_MESSAGE)
+  getLocation(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+  ): Promise<OrganizationLocationResult> {
+    return this.organizations.getLocation(auth, organizationId, locationId);
+  }
+
+  @Patch(':organizationId/locations/:locationId')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({ summary: ORGANIZATION_LOCATION_UPDATE_SUMMARY })
+  @ApiOkResponse({
+    description: 'ACTIVE organization location updated.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_LOCATION_UPDATED_MESSAGE,
+        data: {
+          location: ORGANIZATION_LOCATION_EXAMPLE,
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated member lacks permission to manage locations.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Organization missing, caller has no active membership, or location is missing, inactive, or foreign.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization status does not allow location updates (SUSPENDED or REJECTED).',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LOCATION_MUTATION_STATUS_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Invalid UUID, empty update, or invalid location fields and coordinates.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LOCATION_UPDATE_EMPTY_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_LOCATION_UPDATED_MESSAGE)
+  updateLocation(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Body() body: UpdateOrganizationLocationDto,
+  ): Promise<OrganizationLocationResult> {
+    return this.organizations.updateLocation(
+      auth,
+      organizationId,
+      locationId,
+      body,
+    );
+  }
+
+  @Delete(':organizationId/locations/:locationId')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionAuthGuard)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({ summary: ORGANIZATION_LOCATION_DELETE_SUMMARY })
+  @ApiOkResponse({
+    description:
+      'Location soft-deleted. The row is retained with status INACTIVE.',
+    schema: {
+      example: {
+        success: true,
+        message: ORGANIZATION_LOCATION_DELETED_MESSAGE,
+        data: {
+          location: {
+            ...ORGANIZATION_LOCATION_EXAMPLE,
+            isPrimary: false,
+            status: 'INACTIVE',
+          },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing, invalid, expired, or revoked session.',
+    schema: {
+      example: {
+        success: false,
+        message: SESSION_UNAUTHORIZED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated member lacks permission to manage locations.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Organization missing, caller has no active membership, or location is missing, inactive, or foreign.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_NOT_FOUND_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiConflictResponse({
+    description:
+      'Organization status does not allow location deletion, or this is the last ACTIVE location.',
+    schema: {
+      example: {
+        success: false,
+        message: ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid organizationId or locationId UUID.',
+    schema: {
+      example: {
+        success: false,
+        message: VALIDATION_FAILED_MESSAGE,
+        errors: [],
+      },
+    },
+  })
+  @ResponseMessage(ORGANIZATION_LOCATION_DELETED_MESSAGE)
+  deleteLocation(
+    @CurrentAuth() auth: AuthenticatedSessionContext,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+  ): Promise<OrganizationLocationResult> {
+    return this.organizations.deleteLocation(auth, organizationId, locationId);
   }
 }

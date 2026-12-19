@@ -27,6 +27,8 @@ export type JoinRequestAssignableRole =
 
 export const ORGANIZATION_ACTIONS = {
   CREATE_LOCATION: 'CREATE_LOCATION',
+  UPDATE_LOCATION: 'UPDATE_LOCATION',
+  DELETE_LOCATION: 'DELETE_LOCATION',
   MANAGE_JOIN_REQUESTS: 'MANAGE_JOIN_REQUESTS',
   /** View inactive membership history and member contact fields. */
   LIST_MEMBER_HISTORY: 'LIST_MEMBER_HISTORY',
@@ -37,7 +39,7 @@ export const ORGANIZATION_ACTIONS = {
 export type OrganizationAction =
   (typeof ORGANIZATION_ACTIONS)[keyof typeof ORGANIZATION_ACTIONS];
 
-const LOCATION_CREATE_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set([
+const LOCATION_MANAGE_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set([
   'OWNER',
   'ADMIN',
   'MANAGER',
@@ -88,7 +90,9 @@ const ACTION_ALLOWED_ROLES: Record<
   OrganizationAction,
   ReadonlySet<OrganizationMembershipRole>
 > = {
-  CREATE_LOCATION: LOCATION_CREATE_ROLES,
+  CREATE_LOCATION: LOCATION_MANAGE_ROLES,
+  UPDATE_LOCATION: LOCATION_MANAGE_ROLES,
+  DELETE_LOCATION: LOCATION_MANAGE_ROLES,
   MANAGE_JOIN_REQUESTS: JOIN_REQUEST_MANAGE_ROLES,
   LIST_MEMBER_HISTORY: LIST_MEMBER_HISTORY_ROLES,
   CHANGE_MEMBER_ROLE: MEMBER_MANAGE_ROLES,

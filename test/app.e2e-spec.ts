@@ -38,11 +38,16 @@ import {
   LOGIN_SUCCESS_MESSAGE,
   LOGOUT_SUCCESS_MESSAGE,
   CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE,
+  ORGANIZATION_LOCATION_DELETED_MESSAGE,
+  ORGANIZATION_LOCATION_FETCHED_MESSAGE,
+  ORGANIZATION_LOCATION_UPDATED_MESSAGE,
+  ORGANIZATION_LOCATIONS_FETCHED_MESSAGE,
   CREATE_ORGANIZATION_SUCCESS_MESSAGE,
   FORGOT_PASSWORD_SUCCESS_MESSAGE,
   ORGANIZATION_DETAIL_SUCCESS_MESSAGE,
   ORGANIZATION_LEFT_MESSAGE,
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE,
   ORGANIZATION_MEMBER_REMOVED_MESSAGE,
   ORGANIZATION_MEMBER_ROLE_UPDATED_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
@@ -1980,6 +1985,10 @@ describe('POST /api/v1/organizations/:organizationId/locations (e2e)', () => {
         listTypes: jest.fn(),
         create: jest.fn(),
         createLocation: createLocationMock,
+        listLocations: jest.fn(),
+        getLocation: jest.fn(),
+        updateLocation: jest.fn(),
+        deleteLocation: jest.fn(),
       })
       .compile();
 
@@ -2178,6 +2187,231 @@ describe('POST /api/v1/organizations/:organizationId/locations (e2e)', () => {
         expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
         expect(createLocationMock).not.toHaveBeenCalled();
       });
+  });
+});
+
+describe('Organization location management (e2e)', () => {
+  let app: INestApplication<App>;
+  let store: E2eSessionRow[];
+  let listLocationsMock: jest.Mock;
+  let getLocationMock: jest.Mock;
+  let updateLocationMock: jest.Mock;
+  let deleteLocationMock: jest.Mock;
+
+  const organizationId = '22222222-2222-4222-8222-222222222222';
+  const locationId = '44444444-4444-4444-8444-444444444444';
+  const locationsPath = `/${API_PREFIX}/organizations/${organizationId}/locations`;
+  const locationPath = `${locationsPath}/${locationId}`;
+  const token = 'opaque-session-token-manage-location';
+
+  const location = {
+    id: locationId,
+    organizationId,
+    name: 'Main Kitchen',
+    addressLine1: '12 MG Road',
+    addressLine2: null,
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    postalCode: '560001',
+    country: 'IN',
+    latitude: 12.9716,
+    longitude: 77.5946,
+    isPrimary: true,
+    status: 'ACTIVE',
+    createdAt: new Date('2026-12-12T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-12T10:00:00.000Z'),
+  };
+
+  beforeEach(async () => {
+    store = [];
+    listLocationsMock = jest.fn();
+    getLocationMock = jest.fn();
+    updateLocationMock = jest.fn();
+    deleteLocationMock = jest.fn();
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(HealthService)
+      .useValue({ check: jest.fn().mockResolvedValue(healthyReport) })
+      .overrideProvider(RateLimitService)
+      .useValue(allowAllRateLimits)
+      .overrideProvider(DatabaseService)
+      .useValue(createSessionDatabaseMock(store))
+      .overrideProvider(OrganizationsService)
+      .useValue({
+        listTypes: jest.fn(),
+        create: jest.fn(),
+        createLocation: jest.fn(),
+        getDetail: jest.fn(),
+        listLocations: listLocationsMock,
+        getLocation: getLocationMock,
+        updateLocation: updateLocationMock,
+        deleteLocation: deleteLocationMock,
+      })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  function pushSession(): void {
+    store.push({
+      tokenHash: hashSessionToken(token),
+      sessionId: 'session-manage-location',
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+      userId: 'user-1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      phone: '+14155552671',
+      platformRole: 'USER',
+      status: 'ACTIVE',
+      otpVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+  }
+
+  it('returns 401 for location reads and mutations without a token', async () => {
+    await request(app.getHttpServer()).get(locationsPath).expect(401);
+    await request(app.getHttpServer()).get(locationPath).expect(401);
+    await request(app.getHttpServer())
+      .patch(locationPath)
+      .send({ name: 'Warehouse' })
+      .expect(401);
+    await request(app.getHttpServer()).delete(locationPath).expect(401);
+  });
+
+  it('lists and fetches ACTIVE locations for an authenticated member', async () => {
+    pushSession();
+    listLocationsMock.mockResolvedValueOnce({ items: [location] });
+    getLocationMock.mockResolvedValueOnce({ location });
+
+    await request(app.getHttpServer())
+      .get(locationsPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response: { body: { message: string; data: unknown } }) => {
+        expect(response.body.message).toBe(
+          ORGANIZATION_LOCATIONS_FETCHED_MESSAGE,
+        );
+        expect(response.body.data).toEqual({
+          items: [
+            {
+              ...location,
+              createdAt: '2026-12-12T10:00:00.000Z',
+              updatedAt: '2026-12-12T10:00:00.000Z',
+            },
+          ],
+        });
+      });
+
+    await request(app.getHttpServer())
+      .get(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(
+          ORGANIZATION_LOCATION_FETCHED_MESSAGE,
+        );
+      });
+  });
+
+  it('updates and soft-deletes a location for an authenticated member', async () => {
+    pushSession();
+    updateLocationMock.mockResolvedValueOnce({
+      location: { ...location, name: 'Warehouse' },
+    });
+    deleteLocationMock.mockResolvedValueOnce({
+      location: { ...location, isPrimary: false, status: 'INACTIVE' },
+    });
+
+    await request(app.getHttpServer())
+      .patch(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Warehouse' })
+      .expect(200)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(
+          ORGANIZATION_LOCATION_UPDATED_MESSAGE,
+        );
+      });
+
+    await request(app.getHttpServer())
+      .delete(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(
+          ORGANIZATION_LOCATION_DELETED_MESSAGE,
+        );
+      });
+  });
+
+  it('rejects invalid UUIDs and invalid update payloads', async () => {
+    pushSession();
+
+    await request(app.getHttpServer())
+      .get(`/${API_PREFIX}/organizations/not-a-uuid/locations`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ latitude: 120 })
+      .expect(400)
+      .expect((response: { body: { message: string } }) => {
+        expect(response.body.message).toBe(VALIDATION_FAILED_MESSAGE);
+        expect(updateLocationMock).not.toHaveBeenCalled();
+      });
+    await request(app.getHttpServer())
+      .patch(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ isPrimary: false, status: 'INACTIVE' })
+      .expect(400);
+  });
+
+  it('returns 403 when MEMBER cannot mutate a location', async () => {
+    pushSession();
+    updateLocationMock.mockRejectedValueOnce(
+      new ForbiddenException(ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE),
+    );
+    deleteLocationMock.mockRejectedValueOnce(
+      new ForbiddenException(ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE),
+    );
+
+    await request(app.getHttpServer())
+      .patch(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Nope' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .delete(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
+
+  it('returns 404 and 409 from the location service', async () => {
+    pushSession();
+    getLocationMock.mockRejectedValueOnce(
+      new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE),
+    );
+    deleteLocationMock.mockRejectedValueOnce(
+      new ConflictException(ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE),
+    );
+
+    await request(app.getHttpServer())
+      .get(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(locationPath)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409);
   });
 });
 
@@ -2521,6 +2755,10 @@ describe('GET /api/v1/organizations/:organizationId (e2e)', () => {
         listTypes: jest.fn(),
         create: jest.fn(),
         createLocation: jest.fn(),
+        listLocations: jest.fn(),
+        getLocation: jest.fn(),
+        updateLocation: jest.fn(),
+        deleteLocation: jest.fn(),
         getDetail: getDetailMock,
       })
       .compile();

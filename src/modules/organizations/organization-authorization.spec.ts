@@ -9,35 +9,24 @@ import {
 } from './organization-authorization';
 
 describe('organization-authorization', () => {
-  describe('canPerformOrganizationAction CREATE_LOCATION', () => {
+  describe.each([
+    ORGANIZATION_ACTIONS.CREATE_LOCATION,
+    ORGANIZATION_ACTIONS.UPDATE_LOCATION,
+    ORGANIZATION_ACTIONS.DELETE_LOCATION,
+  ] as const)('canPerformOrganizationAction %s', (action) => {
     it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'] as const)(
       'allows %s',
       (role) => {
-        expect(
-          canPerformOrganizationAction(
-            role,
-            ORGANIZATION_ACTIONS.CREATE_LOCATION,
-          ),
-        ).toBe(true);
+        expect(canPerformOrganizationAction(role, action)).toBe(true);
       },
     );
 
     it('denies MEMBER', () => {
-      expect(
-        canPerformOrganizationAction(
-          'MEMBER',
-          ORGANIZATION_ACTIONS.CREATE_LOCATION,
-        ),
-      ).toBe(false);
+      expect(canPerformOrganizationAction('MEMBER', action)).toBe(false);
     });
 
     it('denies unknown roles', () => {
-      expect(
-        canPerformOrganizationAction(
-          'SUPER_ADMIN',
-          ORGANIZATION_ACTIONS.CREATE_LOCATION,
-        ),
-      ).toBe(false);
+      expect(canPerformOrganizationAction('SUPER_ADMIN', action)).toBe(false);
     });
   });
 

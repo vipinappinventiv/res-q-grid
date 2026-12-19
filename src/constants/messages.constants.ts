@@ -172,6 +172,39 @@ export const ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE =
 export const ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE =
   'Locations cannot be created for suspended or rejected organizations.';
 
+export const ORGANIZATION_LOCATIONS_LIST_SUMMARY =
+  'List active locations for an organization';
+
+export const ORGANIZATION_LOCATIONS_FETCHED_MESSAGE =
+  'Organization locations fetched successfully.';
+
+export const ORGANIZATION_LOCATION_DETAIL_SUMMARY =
+  'Get one active organization location';
+
+export const ORGANIZATION_LOCATION_FETCHED_MESSAGE =
+  'Organization location fetched successfully.';
+
+export const ORGANIZATION_LOCATION_UPDATE_SUMMARY =
+  'Update an active organization location';
+
+export const ORGANIZATION_LOCATION_UPDATED_MESSAGE =
+  'Organization location updated successfully.';
+
+export const ORGANIZATION_LOCATION_DELETE_SUMMARY =
+  'Soft-delete an active organization location';
+
+export const ORGANIZATION_LOCATION_DELETED_MESSAGE =
+  'Organization location deleted successfully.';
+
+export const ORGANIZATION_LOCATION_MUTATION_STATUS_CONFLICT_MESSAGE =
+  'Locations cannot be changed for suspended or rejected organizations.';
+
+export const ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE =
+  'The last active organization location cannot be deleted.';
+
+export const ORGANIZATION_LOCATION_UPDATE_EMPTY_MESSAGE =
+  'Provide at least one location field to update.';
+
 export const SEARCH_CURSOR_INVALID_MESSAGE =
   'Invalid or expired search cursor.';
 

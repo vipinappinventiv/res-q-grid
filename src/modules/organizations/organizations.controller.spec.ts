@@ -25,6 +25,10 @@ describe('OrganizationsController', () => {
     listTypes: jest.Mock;
     create: jest.Mock;
     getDetail: jest.Mock;
+    listLocations: jest.Mock;
+    getLocation: jest.Mock;
+    updateLocation: jest.Mock;
+    deleteLocation: jest.Mock;
   };
   let organizationSearch: { searchForApi: jest.Mock };
   let organizationMembers: { leave: jest.Mock };
@@ -46,6 +50,10 @@ describe('OrganizationsController', () => {
         otherLocations: [],
         viewerAccess: 'PUBLIC',
       }),
+      listLocations: jest.fn(),
+      getLocation: jest.fn(),
+      updateLocation: jest.fn(),
+      deleteLocation: jest.fn(),
     };
     organizationSearch = {
       searchForApi: jest.fn().mockResolvedValue({
@@ -148,6 +156,52 @@ describe('OrganizationsController', () => {
       expect(organizationMembers.leave).toHaveBeenCalledWith(
         auth,
         '0a222222-2222-4222-8222-222222222222',
+      );
+    });
+  });
+
+  describe('locations', () => {
+    it('forwards list, detail, update, and delete to the organizations service', async () => {
+      await controller.listLocations(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+      );
+      await controller.getLocation(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+        '0a222222-2222-4222-8222-222222222201',
+      );
+      await controller.updateLocation(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+        '0a222222-2222-4222-8222-222222222201',
+        { name: 'Warehouse' },
+      );
+      await controller.deleteLocation(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+        '0a222222-2222-4222-8222-222222222201',
+      );
+
+      expect(organizations.listLocations).toHaveBeenCalledWith(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+      );
+      expect(organizations.getLocation).toHaveBeenCalledWith(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+        '0a222222-2222-4222-8222-222222222201',
+      );
+      expect(organizations.updateLocation).toHaveBeenCalledWith(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+        '0a222222-2222-4222-8222-222222222201',
+        { name: 'Warehouse' },
+      );
+      expect(organizations.deleteLocation).toHaveBeenCalledWith(
+        auth,
+        '0a222222-2222-4222-8222-222222222222',
+        '0a222222-2222-4222-8222-222222222201',
       );
     });
   });

@@ -1,15 +1,20 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import {
   ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE,
+  ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE,
+  ORGANIZATION_LOCATION_MUTATION_STATUS_CONFLICT_MESSAGE,
   ORGANIZATION_LOCATION_STATUS_CONFLICT_MESSAGE,
+  ORGANIZATION_LOCATION_UPDATE_EMPTY_MESSAGE,
   ORGANIZATION_NOT_FOUND_MESSAGE,
 } from '../../constants/messages.constants';
+import type { Database } from '../../database/database.service';
 import {
   geographyPointFromCoordinates,
   latitudeFromGeography,
@@ -24,6 +29,10 @@ import {
 import type { AuthenticatedSessionContext } from '../auth/session-auth.types';
 import type { CreateOrganizationDto } from './dto/create-organization.dto';
 import type { CreateOrganizationLocationDto } from './dto/create-organization-location.dto';
+import {
+  hasOrganizationLocationUpdate,
+  type UpdateOrganizationLocationDto,
+} from './dto/update-organization-location.dto';
 import {
   ORGANIZATION_ACTIONS,
   canPerformOrganizationAction,
@@ -75,11 +84,42 @@ export interface CreatedOrganizationLocation {
   isPrimary: boolean;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface CreateOrganizationLocationResult {
   location: CreatedOrganizationLocation;
 }
+
+export type OrganizationLocationItem = CreatedOrganizationLocation;
+
+export interface OrganizationLocationsListResult {
+  items: OrganizationLocationItem[];
+}
+
+export interface OrganizationLocationResult {
+  location: OrganizationLocationItem;
+}
+
+type OrganizationsTx = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+const organizationLocationSelect = {
+  id: organizationLocations.id,
+  organizationId: organizationLocations.organizationId,
+  name: organizationLocations.name,
+  addressLine1: organizationLocations.addressLine1,
+  addressLine2: organizationLocations.addressLine2,
+  city: organizationLocations.city,
+  state: organizationLocations.state,
+  postalCode: organizationLocations.postalCode,
+  country: organizationLocations.country,
+  latitude: latitudeFromGeography(organizationLocations.location),
+  longitude: longitudeFromGeography(organizationLocations.location),
+  isPrimary: organizationLocations.isPrimary,
+  status: organizationLocations.status,
+  createdAt: organizationLocations.createdAt,
+  updatedAt: organizationLocations.updatedAt,
+} as const;
 
 export type OrganizationDetailViewerAccess = 'MEMBER' | 'PUBLIC';
 
@@ -408,6 +448,7 @@ export class OrganizationsService {
           isPrimary: organizationLocations.isPrimary,
           status: organizationLocations.status,
           createdAt: organizationLocations.createdAt,
+          updatedAt: organizationLocations.updatedAt,
         });
 
       if (location === undefined) {
@@ -417,6 +458,350 @@ export class OrganizationsService {
       return { location };
     });
   }
+
+  /**
+   * Lists ACTIVE locations for an organization the caller belongs to.
+   * INACTIVE rows stay hidden. Ordering is primary first, then createdAt, then id.
+   */
+  async listLocations(
+    auth: AuthenticatedSessionContext,
+    organizationId: string,
+  ): Promise<OrganizationLocationsListResult> {
+    await this.requireActiveMemberOrganization(auth, organizationId);
+
+    const items = await this.database.db
+      .select(organizationLocationSelect)
+      .from(organizationLocations)
+      .where(
+        and(
+          eq(organizationLocations.organizationId, organizationId),
+          eq(organizationLocations.status, 'ACTIVE'),
+        ),
+      )
+      .orderBy(
+        desc(organizationLocations.isPrimary),
+        asc(organizationLocations.createdAt),
+        asc(organizationLocations.id),
+      );
+
+    return { items };
+  }
+
+  /**
+   * Returns one ACTIVE location that belongs to the requested organization.
+   * Foreign, missing, and INACTIVE locations are opaque 404s.
+   */
+  async getLocation(
+    auth: AuthenticatedSessionContext,
+    organizationId: string,
+    locationId: string,
+  ): Promise<OrganizationLocationResult> {
+    await this.requireActiveMemberOrganization(auth, organizationId);
+
+    const [location] = await this.database.db
+      .select(organizationLocationSelect)
+      .from(organizationLocations)
+      .where(
+        and(
+          eq(organizationLocations.id, locationId),
+          eq(organizationLocations.organizationId, organizationId),
+          eq(organizationLocations.status, 'ACTIVE'),
+        ),
+      )
+      .limit(1);
+
+    if (location === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+
+    return { location };
+  }
+
+  /**
+   * Partially updates an ACTIVE location. Organization row is locked first so
+   * Super Admin suspend/reject cannot race past a stale status read.
+   */
+  async updateLocation(
+    auth: AuthenticatedSessionContext,
+    organizationId: string,
+    locationId: string,
+    dto: UpdateOrganizationLocationDto,
+  ): Promise<OrganizationLocationResult> {
+    if (!hasOrganizationLocationUpdate(dto)) {
+      throw new BadRequestException(ORGANIZATION_LOCATION_UPDATE_EMPTY_MESSAGE);
+    }
+
+    return this.database.db.transaction(async (tx) => {
+      await this.lockManagedOrganization(
+        tx,
+        auth,
+        organizationId,
+        ORGANIZATION_ACTIONS.UPDATE_LOCATION,
+      );
+      const current = await this.lockActiveLocation(
+        tx,
+        organizationId,
+        locationId,
+      );
+
+      const nextLatitude = dto.latitude ?? current.latitude;
+      const nextLongitude = dto.longitude ?? current.longitude;
+      const shouldUpdateGeography =
+        dto.latitude !== undefined || dto.longitude !== undefined;
+
+      const [location] = await tx
+        .update(organizationLocations)
+        .set({
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.addressLine1 !== undefined
+            ? { addressLine1: dto.addressLine1 }
+            : {}),
+          ...(dto.addressLine2 !== undefined
+            ? { addressLine2: dto.addressLine2 }
+            : {}),
+          ...(dto.city !== undefined ? { city: dto.city } : {}),
+          ...(dto.state !== undefined ? { state: dto.state } : {}),
+          ...(dto.postalCode !== undefined
+            ? { postalCode: dto.postalCode }
+            : {}),
+          ...(dto.country !== undefined ? { country: dto.country } : {}),
+          ...(shouldUpdateGeography
+            ? {
+                location: geographyPointFromCoordinates(
+                  nextLongitude,
+                  nextLatitude,
+                ),
+              }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(organizationLocations.id, locationId),
+            eq(organizationLocations.organizationId, organizationId),
+            eq(organizationLocations.status, 'ACTIVE'),
+          ),
+        )
+        .returning(organizationLocationSelect);
+
+      if (location === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      return { location };
+    });
+  }
+
+  /**
+   * Soft-deletes an ACTIVE location. The last remaining ACTIVE location cannot
+   * be deleted. Deleting the primary location promotes the oldest remaining
+   * ACTIVE location in the same transaction.
+   */
+  async deleteLocation(
+    auth: AuthenticatedSessionContext,
+    organizationId: string,
+    locationId: string,
+  ): Promise<OrganizationLocationResult> {
+    return this.database.db.transaction(async (tx) => {
+      await this.lockManagedOrganization(
+        tx,
+        auth,
+        organizationId,
+        ORGANIZATION_ACTIONS.DELETE_LOCATION,
+      );
+      const current = await this.lockActiveLocation(
+        tx,
+        organizationId,
+        locationId,
+      );
+
+      const remaining = await tx
+        .select({
+          id: organizationLocations.id,
+          createdAt: organizationLocations.createdAt,
+        })
+        .from(organizationLocations)
+        .where(
+          and(
+            eq(organizationLocations.organizationId, organizationId),
+            eq(organizationLocations.status, 'ACTIVE'),
+            ne(organizationLocations.id, locationId),
+          ),
+        )
+        .orderBy(asc(organizationLocations.id))
+        .for('update');
+
+      if (remaining.length === 0) {
+        throw new ConflictException(
+          ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE,
+        );
+      }
+
+      const now = new Date();
+      const [location] = await tx
+        .update(organizationLocations)
+        .set({
+          status: 'INACTIVE',
+          isPrimary: false,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(organizationLocations.id, locationId),
+            eq(organizationLocations.organizationId, organizationId),
+            eq(organizationLocations.status, 'ACTIVE'),
+          ),
+        )
+        .returning(organizationLocationSelect);
+
+      if (location === undefined) {
+        throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+      }
+
+      if (current.isPrimary) {
+        const replacement = [...remaining].sort(compareLocationsByAge)[0];
+        if (replacement === undefined) {
+          throw new ConflictException(
+            ORGANIZATION_LOCATION_LAST_ACTIVE_CONFLICT_MESSAGE,
+          );
+        }
+
+        await tx
+          .update(organizationLocations)
+          .set({
+            isPrimary: true,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(organizationLocations.id, replacement.id),
+              eq(organizationLocations.organizationId, organizationId),
+              eq(organizationLocations.status, 'ACTIVE'),
+            ),
+          );
+      }
+
+      return { location };
+    });
+  }
+
+  private async requireActiveMemberOrganization(
+    auth: AuthenticatedSessionContext,
+    organizationId: string,
+  ): Promise<void> {
+    const [organization] = await this.database.db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
+      .limit(1);
+
+    if (organization === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+
+    const [membership] = await this.database.db
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.userId, auth.userId),
+          eq(memberships.organizationId, organizationId),
+          eq(memberships.status, 'ACTIVE'),
+        ),
+      )
+      .limit(1);
+
+    if (membership === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+  }
+
+  private async lockManagedOrganization(
+    tx: OrganizationsTx,
+    auth: AuthenticatedSessionContext,
+    organizationId: string,
+    action: (typeof ORGANIZATION_ACTIONS)[keyof typeof ORGANIZATION_ACTIONS],
+  ): Promise<void> {
+    const [organization] = await tx
+      .select({
+        id: organizations.id,
+        status: organizations.status,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
+      .limit(1)
+      .for('update');
+
+    if (organization === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+
+    const [activeMembership] = await tx
+      .select({
+        role: memberships.role,
+      })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.userId, auth.userId),
+          eq(memberships.organizationId, organizationId),
+          eq(memberships.status, 'ACTIVE'),
+        ),
+      )
+      .limit(1);
+
+    if (activeMembership === undefined) {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+
+    if (!canPerformOrganizationAction(activeMembership.role, action)) {
+      throw new ForbiddenException(ORGANIZATION_LOCATION_FORBIDDEN_MESSAGE);
+    }
+
+    if (
+      organization.status !== 'ACTIVE' &&
+      organization.status !== 'PENDING_VERIFICATION'
+    ) {
+      throw new ConflictException(
+        ORGANIZATION_LOCATION_MUTATION_STATUS_CONFLICT_MESSAGE,
+      );
+    }
+  }
+
+  private async lockActiveLocation(
+    tx: OrganizationsTx,
+    organizationId: string,
+    locationId: string,
+  ): Promise<OrganizationLocationItem> {
+    const [location] = await tx
+      .select(organizationLocationSelect)
+      .from(organizationLocations)
+      .where(
+        and(
+          eq(organizationLocations.id, locationId),
+          eq(organizationLocations.organizationId, organizationId),
+        ),
+      )
+      .limit(1)
+      .for('update');
+
+    if (location === undefined || location.status !== 'ACTIVE') {
+      throw new NotFoundException(ORGANIZATION_NOT_FOUND_MESSAGE);
+    }
+
+    return location;
+  }
+}
+
+function compareLocationsByAge(
+  left: { id: string; createdAt: Date },
+  right: { id: string; createdAt: Date },
+): number {
+  const createdDelta = left.createdAt.getTime() - right.createdAt.getTime();
+  if (createdDelta !== 0) {
+    return createdDelta;
+  }
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
 /**

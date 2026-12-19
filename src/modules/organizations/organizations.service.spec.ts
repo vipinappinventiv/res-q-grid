@@ -466,6 +466,7 @@ describe('OrganizationsService', () => {
                 isPrimary: values.isPrimary,
                 status: values.status,
                 createdAt: new Date('2026-12-12T10:00:00.000Z'),
+                updatedAt: new Date('2026-12-12T10:00:00.000Z'),
               };
               locationRows.push(created);
               return Promise.resolve([created]);
@@ -596,6 +597,10 @@ describe('OrganizationsService', () => {
       expect(typeof result.location.longitude).toBe('number');
       expect(locationReturningSelection).toHaveProperty('latitude');
       expect(locationReturningSelection).toHaveProperty('longitude');
+      expect(locationReturningSelection).toHaveProperty('updatedAt');
+      expect(result.location.updatedAt).toEqual(
+        new Date('2026-12-12T10:00:00.000Z'),
+      );
       expect(
         sqlFragmentIncludes(locationReturningSelection?.latitude, 'ST_Y'),
       ).toBe(true);

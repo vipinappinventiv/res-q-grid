@@ -29,6 +29,10 @@ import {
   LOGIN_SUMMARY,
   LOGOUT_SUMMARY,
   CREATE_ORGANIZATION_LOCATION_SUMMARY,
+  ORGANIZATION_LOCATION_DELETE_SUMMARY,
+  ORGANIZATION_LOCATION_DETAIL_SUMMARY,
+  ORGANIZATION_LOCATION_UPDATE_SUMMARY,
+  ORGANIZATION_LOCATIONS_LIST_SUMMARY,
   CREATE_ORGANIZATION_SUMMARY,
   FORGOT_PASSWORD_SUMMARY,
   JOIN_REQUEST_CANCEL_SUMMARY,
@@ -146,6 +150,34 @@ describe('OpenAPI (e2e)', () => {
           'post',
         ),
       ).toBe(CREATE_ORGANIZATION_LOCATION_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/locations`,
+          'get',
+        ),
+      ).toBe(ORGANIZATION_LOCATIONS_LIST_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/locations/{locationId}`,
+          'get',
+        ),
+      ).toBe(ORGANIZATION_LOCATION_DETAIL_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/locations/{locationId}`,
+          'patch',
+        ),
+      ).toBe(ORGANIZATION_LOCATION_UPDATE_SUMMARY);
+      expect(
+        operationSummary(
+          spec.text,
+          `/${API_PREFIX}/organizations/{organizationId}/locations/{locationId}`,
+          'delete',
+        ),
+      ).toBe(ORGANIZATION_LOCATION_DELETE_SUMMARY);
       expect(
         operationSummary(
           spec.text,
