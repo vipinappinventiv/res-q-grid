@@ -1,11 +1,12 @@
-import { createHmac } from 'node:crypto';
-import { RATE_LIMIT_KEY_PREFIX } from './rate-limit.constants';
 import {
   RateLimitSourceType,
   type RateLimitKeySource,
   type RateLimitOptions,
   type RateLimitPolicy,
 } from './rate-limit.types';
+
+export { hashRateLimitIdentity } from '../../redis/redis.hash';
+export { rateLimitRedisKey } from '../../redis/redis.keys';
 
 const POLICY_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const BODY_FIELD_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/;
@@ -26,22 +27,6 @@ export function normalizeRateLimitIdentity(value: string): string {
 
   const compact = trimmed.replace(/[\s()-]/g, '');
   return compact.startsWith('00') ? `+${compact.slice(2)}` : compact;
-}
-
-/** HMAC-SHA256 hex of a normalized identity. Never log the result. */
-export function hashRateLimitIdentity(
-  identity: string,
-  secret: string,
-): string {
-  return createHmac('sha256', secret).update(identity, 'utf8').digest('hex');
-}
-
-/** Builds `rate-limit:{policyName}:{identityHmac}`. */
-export function rateLimitRedisKey(
-  policyName: string,
-  identityHmac: string,
-): string {
-  return `${RATE_LIMIT_KEY_PREFIX}:${policyName}:${identityHmac}`;
 }
 
 /** Validates decorator policy configuration; throws on invalid input. */

@@ -1,8 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
-import {
-  PASSWORD_RESET_TOKEN_BYTES,
-  PASSWORD_RESET_TOKEN_KEY_PREFIX,
-} from '../../constants/password-reset.constants';
+import { randomBytes } from 'node:crypto';
+import { PASSWORD_RESET_TOKEN_BYTES } from '../../constants/password-reset.constants';
+
+export { hashPasswordResetToken } from '../../redis/redis.hash';
+export { passwordResetTokenRedisKey } from '../../redis/redis.keys';
 
 /**
  * Creates a cryptographically secure opaque password-reset token.
@@ -12,14 +12,4 @@ export function generatePasswordResetToken(
   random: (size: number) => Buffer = randomBytes,
 ): string {
   return random(PASSWORD_RESET_TOKEN_BYTES).toString('base64url');
-}
-
-/** SHA-256 hex digest of a password-reset token for Redis storage. */
-export function hashPasswordResetToken(token: string): string {
-  return createHash('sha256').update(token, 'utf8').digest('hex');
-}
-
-/** Builds the Redis key for a hashed password-reset token. */
-export function passwordResetTokenRedisKey(tokenHash: string): string {
-  return `${PASSWORD_RESET_TOKEN_KEY_PREFIX}:${tokenHash}`;
 }

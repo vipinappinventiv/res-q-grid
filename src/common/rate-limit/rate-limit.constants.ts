@@ -7,9 +7,10 @@ export const RATE_LIMIT_KEY_PREFIX = 'rate-limit';
 /** Minimum length for RATE_LIMIT_HASH_SECRET. */
 export const RATE_LIMIT_HASH_SECRET_MIN_LENGTH = 32;
 
-/** Common sliding-window lengths used by API policies. */
-export const RATE_LIMIT_WINDOW_15_MINUTES_SECONDS = 15 * 60;
-export const RATE_LIMIT_WINDOW_1_HOUR_SECONDS = 60 * 60;
+export {
+  RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+  RATE_LIMIT_WINDOW_15_MINUTES_SECONDS,
+} from '../../redis/redis.ttl';
 
 /**
  * Atomic sliding-window log across N buckets (Redis Sorted Sets).
