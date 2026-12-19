@@ -393,3 +393,15 @@ export const ADMIN_ORGANIZATIONS_STATUS_REJECTED_SUSPEND_CONFLICT_MESSAGE =
 
 export const ADMIN_ORGANIZATIONS_STATUS_REJECTED_REACTIVATE_CONFLICT_MESSAGE =
   'Rejected organizations cannot be reactivated.';
+
+export const ADMIN_AUDIT_LOGS_LIST_SUMMARY =
+  'List platform audit logs for Super Admin';
+
+export const ADMIN_AUDIT_LOGS_FETCHED_MESSAGE =
+  'Audit logs fetched successfully.';
+
+export const ADMIN_AUDIT_LOGS_CURSOR_INVALID_MESSAGE =
+  'Invalid or expired admin audit logs cursor.';
+
+export const ADMIN_AUDIT_LOGS_DATE_RANGE_MESSAGE =
+  'createdFrom must be earlier than or equal to createdTo.';
