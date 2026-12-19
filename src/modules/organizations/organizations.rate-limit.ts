@@ -1,11 +1,11 @@
 import {
-  RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
-  RATE_LIMIT_WINDOW_15_MINUTES_SECONDS,
-} from '../../common/rate-limit/rate-limit.constants';
-import {
   RateLimitSourceType,
   type RateLimitOptions,
 } from '../../common/rate-limit/rate-limit.types';
+import {
+  RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
+  RATE_LIMIT_WINDOW_15_MINUTES_SECONDS,
+} from '../../redis/redis.ttl';
 
 /** Rate-limit policies for POST /organizations. */
 export const CREATE_ORGANIZATION_RATE_LIMIT: RateLimitOptions = {

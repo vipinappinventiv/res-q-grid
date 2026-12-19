@@ -1,5 +1,5 @@
 import { APP_NAME } from '../../../../constants/app.constants';
-import { OTP_TTL_SECONDS } from '../../../../constants/otp.constants';
+import { OTP_TTL_SECONDS } from '../../../../redis/redis.ttl';
 
 export interface PasswordResetOtpEmailContent {
   subject: string;

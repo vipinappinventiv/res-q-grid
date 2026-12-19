@@ -16,11 +16,7 @@ import {
   normalizePhone,
 } from '../../common/identity/normalize';
 import { hashPassword, verifyPassword } from '../../common/password/password';
-import {
-  generatePasswordResetToken,
-  hashPasswordResetToken,
-  passwordResetTokenRedisKey,
-} from '../../common/password-reset/password-reset-token';
+import { generatePasswordResetToken } from '../../common/password-reset/password-reset-token';
 import {
   generateSessionToken,
   hashSessionToken,
@@ -47,10 +43,7 @@ import {
   OTP_PURPOSE_REGISTRATION,
   type OtpPurposeApi,
 } from '../../constants/otp.constants';
-import {
-  PASSWORD_RESET_TOKEN_CONSUME_SCRIPT,
-  PASSWORD_RESET_TOKEN_TTL_SECONDS,
-} from '../../constants/password-reset.constants';
+import { PASSWORD_RESET_TOKEN_CONSUME_SCRIPT } from '../../constants/password-reset.constants';
 import { DatabaseService } from '../../database/database.service';
 import {
   memberships,
@@ -59,7 +52,10 @@ import {
   sessions,
   users,
 } from '../../database/schema';
+import { hashPasswordResetToken } from '../../redis/redis.hash';
+import { passwordResetTokenRedisKey } from '../../redis/redis.keys';
 import { RedisService } from '../../redis/redis.service';
+import { PASSWORD_RESET_TOKEN_TTL_SECONDS } from '../../redis/redis.ttl';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
 import type { CheckAvailabilityDto } from './dto/check-availability.dto';

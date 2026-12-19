@@ -7,7 +7,7 @@ import {
   EMAIL_SEND_FAILED_LOG,
   EMAIL_SEND_FAILED_MESSAGE,
 } from '../../../constants/messages.constants';
-import { OTP_TTL_SECONDS } from '../../../constants/otp.constants';
+import { OTP_TTL_SECONDS } from '../../../redis/redis.ttl';
 import { EmailService } from './email.service';
 import { passwordResetOtpEmail } from './templates/password-reset-otp';
 import { registrationOtpEmail } from './templates/registration-otp';

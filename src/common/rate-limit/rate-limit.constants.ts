@@ -4,11 +4,6 @@ export const RATE_LIMIT_METADATA_KEY = 'resqgrid:rate-limit';
 /** Minimum length for RATE_LIMIT_HASH_SECRET. */
 export const RATE_LIMIT_HASH_SECRET_MIN_LENGTH = 32;
 
-export {
-  RATE_LIMIT_WINDOW_1_HOUR_SECONDS,
-  RATE_LIMIT_WINDOW_15_MINUTES_SECONDS,
-} from '../../redis/redis.ttl';
-
 /**
  * Atomic sliding-window log across N buckets (Redis Sorted Sets).
  *

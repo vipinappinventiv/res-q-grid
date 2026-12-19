@@ -1,34 +1,26 @@
-import { otpRedisKey, otpResendCooldownKey } from '../common/otp/otp';
+import { hashPasswordResetToken, hashRateLimitIdentity } from './redis.hash';
 import {
-  hashPasswordResetToken,
+  otpRedisKey,
+  otpResendCooldownKey,
   passwordResetTokenRedisKey,
-} from '../common/password-reset/password-reset-token';
-import {
-  hashRateLimitIdentity,
   rateLimitRedisKey,
-} from '../common/rate-limit/rate-limit.utils';
-import {
-  otpRedisKey as redisOtpRedisKey,
-  otpResendCooldownKey as redisOtpResendCooldownKey,
-  passwordResetTokenRedisKey as redisPasswordResetTokenRedisKey,
-  rateLimitRedisKey as redisRateLimitRedisKey,
 } from './redis.keys';
 
 describe('redis.keys', () => {
   it('builds the existing OTP key format', () => {
-    expect(redisOtpRedisKey('user-42', 'registration')).toBe(
+    expect(otpRedisKey('user-42', 'registration')).toBe(
       'otp:registration:user-42',
     );
-    expect(redisOtpRedisKey('user-42', 'password_reset')).toBe(
+    expect(otpRedisKey('user-42', 'password_reset')).toBe(
       'otp:password_reset:user-42',
     );
   });
 
   it('builds the existing OTP resend cooldown key format', () => {
-    expect(redisOtpResendCooldownKey('user-42', 'registration')).toBe(
+    expect(otpResendCooldownKey('user-42', 'registration')).toBe(
       'otp:resend-cooldown:registration:user-42',
     );
-    expect(redisOtpResendCooldownKey('user-42', 'password_reset')).toBe(
+    expect(otpResendCooldownKey('user-42', 'password_reset')).toBe(
       'otp:resend-cooldown:password_reset:user-42',
     );
   });
@@ -36,7 +28,7 @@ describe('redis.keys', () => {
   it('builds the existing password-reset token key format', () => {
     const tokenHash = hashPasswordResetToken('opaque-reset-token');
 
-    expect(redisPasswordResetTokenRedisKey(tokenHash)).toBe(
+    expect(passwordResetTokenRedisKey(tokenHash)).toBe(
       `password-reset:${tokenHash}`,
     );
   });
@@ -47,15 +39,8 @@ describe('redis.keys', () => {
       'test-only-rate-limit-hash-secret!!',
     );
 
-    expect(redisRateLimitRedisKey('login-identifier', hmac)).toBe(
+    expect(rateLimitRedisKey('login-identifier', hmac)).toBe(
       `rate-limit:login-identifier:${hmac}`,
     );
-  });
-
-  it('keeps feature key helpers as re-exports of the Redis builders', () => {
-    expect(otpRedisKey).toBe(redisOtpRedisKey);
-    expect(otpResendCooldownKey).toBe(redisOtpResendCooldownKey);
-    expect(passwordResetTokenRedisKey).toBe(redisPasswordResetTokenRedisKey);
-    expect(rateLimitRedisKey).toBe(redisRateLimitRedisKey);
   });
 });

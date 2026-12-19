@@ -1,15 +1,15 @@
 import { ConfigService } from '@nestjs/config';
 import { PinoLogger } from 'nestjs-pino';
 import type { AppConfig } from '../../config/env.validation';
+import { hashRateLimitIdentity } from '../../redis/redis.hash';
+import { rateLimitRedisKey } from '../../redis/redis.keys';
 import { RedisService } from '../../redis/redis.service';
 import { RATE_LIMIT_SLIDING_WINDOW_SCRIPT } from './rate-limit.constants';
 import { RateLimitService } from './rate-limit.service';
 import { RateLimitSourceType } from './rate-limit.types';
 import {
   assertValidRateLimitOptions,
-  hashRateLimitIdentity,
   normalizeRateLimitIdentity,
-  rateLimitRedisKey,
 } from './rate-limit.utils';
 
 const rateLimitHashSecret = 'test-only-rate-limit-hash-secret!!';

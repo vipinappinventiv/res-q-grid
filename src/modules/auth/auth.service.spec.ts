@@ -28,7 +28,6 @@ import {
   OTP_PURPOSE_PASSWORD_RESET,
   OTP_PURPOSE_REGISTRATION,
 } from '../../constants/otp.constants';
-import { PASSWORD_RESET_TOKEN_TTL_SECONDS } from '../../constants/password-reset.constants';
 import { SESSION_TTL_SECONDS_DEFAULT } from '../../constants/session.constants';
 import { DatabaseService } from '../../database/database.service';
 import {
@@ -37,6 +36,7 @@ import {
   sessions as sessionsTable,
   users,
 } from '../../database/schema';
+import { PASSWORD_RESET_TOKEN_TTL_SECONDS } from '../../redis/redis.ttl';
 import { EmailService } from '../notifications/email/email.service';
 import { OtpService } from '../otp/otp.service';
 import {

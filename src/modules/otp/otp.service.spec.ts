@@ -1,17 +1,14 @@
 import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
-import {
-  hashOtp,
-  otpRedisKey,
-  otpResendCooldownKey,
-} from '../../common/otp/otp';
 import type { AppConfig } from '../../config/env.validation';
+import { OTP_CONSUME_SCRIPT } from '../../constants/otp.constants';
+import { hashOtp } from '../../redis/redis.hash';
+import { otpRedisKey, otpResendCooldownKey } from '../../redis/redis.keys';
+import { RedisService } from '../../redis/redis.service';
 import {
-  OTP_CONSUME_SCRIPT,
   OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_SECONDS,
-} from '../../constants/otp.constants';
-import { RedisService } from '../../redis/redis.service';
+} from '../../redis/redis.ttl';
 import { OtpService } from './otp.service';
 
 const otpHashSecret = 'test-only-otp-hash-secret-32chars!';

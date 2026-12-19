@@ -1,8 +1,8 @@
-import { RATE_LIMIT_WINDOW_15_MINUTES_SECONDS } from '../../common/rate-limit/rate-limit.constants';
 import {
   RateLimitSourceType,
   type RateLimitOptions,
 } from '../../common/rate-limit/rate-limit.types';
+import { RATE_LIMIT_WINDOW_15_MINUTES_SECONDS } from '../../redis/redis.ttl';
 
 /** Rate-limit policies for POST /auth/register. */
 export const REGISTER_RATE_LIMIT: RateLimitOptions = {

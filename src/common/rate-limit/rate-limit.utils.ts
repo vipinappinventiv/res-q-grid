@@ -5,9 +5,6 @@ import {
   type RateLimitPolicy,
 } from './rate-limit.types';
 
-export { hashRateLimitIdentity } from '../../redis/redis.hash';
-export { rateLimitRedisKey } from '../../redis/redis.keys';
-
 const POLICY_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const BODY_FIELD_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 

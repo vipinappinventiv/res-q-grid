@@ -3,10 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { PinoLogger } from 'nestjs-pino';
 import type { AppConfig } from '../../config/env.validation';
+import { hashRateLimitIdentity } from '../../redis/redis.hash';
+import { rateLimitRedisKey } from '../../redis/redis.keys';
 import { RedisService } from '../../redis/redis.service';
 import { RATE_LIMIT_SLIDING_WINDOW_SCRIPT } from './rate-limit.constants';
 import type { RateLimitBucket, RateLimitDecision } from './rate-limit.types';
-import { hashRateLimitIdentity, rateLimitRedisKey } from './rate-limit.utils';
 
 @Injectable()
 export class RateLimitService {

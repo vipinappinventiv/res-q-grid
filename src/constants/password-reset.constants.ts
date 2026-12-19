@@ -1,5 +1,3 @@
-export { PASSWORD_RESET_TOKEN_TTL_SECONDS } from '../redis/redis.ttl';
-
 /** Opaque reset token byte length before encoding. */
 export const PASSWORD_RESET_TOKEN_BYTES = 32;
 

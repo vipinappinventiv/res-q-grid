@@ -1,8 +1,5 @@
 import { randomInt } from 'node:crypto';
 
-export { hashOtp } from '../../redis/redis.hash';
-export { otpRedisKey, otpResendCooldownKey } from '../../redis/redis.keys';
-
 export const OTP_LENGTH = 6;
 
 const OTP_MAX_EXCLUSIVE = 10 ** OTP_LENGTH;

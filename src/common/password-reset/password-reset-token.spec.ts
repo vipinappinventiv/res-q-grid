@@ -1,8 +1,6 @@
-import {
-  generatePasswordResetToken,
-  hashPasswordResetToken,
-  passwordResetTokenRedisKey,
-} from './password-reset-token';
+import { hashPasswordResetToken } from '../../redis/redis.hash';
+import { passwordResetTokenRedisKey } from '../../redis/redis.keys';
+import { generatePasswordResetToken } from './password-reset-token';
 
 describe('password-reset-token', () => {
   it('generates an opaque token and stores only its hash key shape', () => {

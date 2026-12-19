@@ -1,8 +1,3 @@
-export {
-  OTP_RESEND_COOLDOWN_SECONDS,
-  OTP_TTL_SECONDS,
-} from '../redis/redis.ttl';
-
 /** OTP purpose for registration email verification. */
 export const OTP_PURPOSE_REGISTRATION = 'registration';
 
