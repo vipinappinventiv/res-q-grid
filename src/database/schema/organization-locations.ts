@@ -6,8 +6,10 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 import { locationStatusEnum } from './enums';
 import { organizations } from './organizations';
@@ -16,7 +18,10 @@ import { organizations } from './organizations';
  * PostGIS geography is the only stored geospatial value.
  * Callers pass lat/lng; the write path builds this point. Reads derive coordinates from it.
  */
-const geographyPoint = customType<{ data: string; driverData: string }>({
+export const geographyPoint = customType<{
+  data: string;
+  driverData: string;
+}>({
   dataType() {
     return 'geography(Point,4326)';
   },
@@ -40,6 +45,9 @@ export const organizationLocations = pgTable(
     state: text('state').notNull(),
     postalCode: text('postal_code').notNull(),
     country: text('country').notNull(),
+    landmark: varchar('landmark'),
+    contactName: varchar('contact_name'),
+    contactPhone: varchar('contact_phone'),
     location: geographyPoint('location').notNull(),
     isPrimary: boolean('is_primary').notNull().default(false),
     status: locationStatusEnum('status').notNull().default('ACTIVE'),
@@ -51,6 +59,11 @@ export const organizationLocations = pgTable(
       .defaultNow(),
   },
   (table) => [
+    // Target of composite foreign keys that prove a location's owner.
+    unique('organization_locations_id_organization_id_unique').on(
+      table.id,
+      table.organizationId,
+    ),
     uniqueIndex('organization_locations_one_active_primary_uidx')
       .on(table.organizationId)
       .where(sql`${table.isPrimary} = true and ${table.status} = 'ACTIVE'`),

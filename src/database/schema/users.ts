@@ -117,3 +117,5 @@ export const users = pgTable(
 
 //1. Normal Index: Searching/query performance improve karna. (index('users_platform_role_idx'))
 //2. Unique Index: Duplicate values ko prevent karna + searching mein bhi help kar sakta hai. (uniqueIndex('users_single_super_admin_idx'))
+//3. unique() = database mein uniqueness ka rule.
+//4. uniqueIndex() = uniqueness rule + index-specific control, jaise WHERE.

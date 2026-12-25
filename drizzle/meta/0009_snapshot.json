@@ -1,0 +1,3613 @@
+{
+  "id": "b7f5080e-44cb-4cc4-892d-cba72720c27b",
+  "prevId": "696530bc-9699-4c6a-9fc9-fe769a9a0a16",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "full_name": {
+          "name": "full_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "password_hash": {
+          "name": "password_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "platform_role": {
+          "name": "platform_role",
+          "type": "platform_role",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'USER'"
+        },
+        "status": {
+          "name": "status",
+          "type": "user_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "otp_verified_at": {
+          "name": "otp_verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "profile_pic_url": {
+          "name": "profile_pic_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "users_platform_role_idx": {
+          "name": "users_platform_role_idx",
+          "columns": [
+            {
+              "expression": "platform_role",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "users_single_super_admin_idx": {
+          "name": "users_single_super_admin_idx",
+          "columns": [
+            {
+              "expression": "platform_role",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"users\".\"platform_role\" = 'SUPER_ADMIN'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "users_phone_unique": {
+          "name": "users_phone_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "phone"
+          ]
+        },
+        "users_email_unique": {
+          "name": "users_email_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "email"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.organizations": {
+      "name": "organizations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "organization_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "capability": {
+          "name": "capability",
+          "type": "organization_capability",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "organization_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "registration_number": {
+          "name": "registration_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_by_user_id": {
+          "name": "approved_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "organizations_status_type_idx": {
+          "name": "organizations_status_type_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organizations_created_by_user_id_idx": {
+          "name": "organizations_created_by_user_id_idx",
+          "columns": [
+            {
+              "expression": "created_by_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "organizations_created_by_user_id_users_id_fk": {
+          "name": "organizations_created_by_user_id_users_id_fk",
+          "tableFrom": "organizations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "organizations_approved_by_user_id_users_id_fk": {
+          "name": "organizations_approved_by_user_id_users_id_fk",
+          "tableFrom": "organizations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "approved_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "organizations_type_capability_check": {
+          "name": "organizations_type_capability_check",
+          "value": "\n        (\n          \"organizations\".\"type\" in (\n            'HOUSEHOLD',\n            'RESTAURANT',\n            'HOTEL',\n            'GROCERY_STORE',\n            'FOOD_BUSINESS',\n            'EVENT_ORGANIZER',\n            'OTHER'\n          )\n          and \"organizations\".\"capability\" = 'DONATE'\n        )\n        or (\n          \"organizations\".\"type\" in (\n            'NGO',\n            'SHELTER',\n            'COMMUNITY_KITCHEN',\n            'COLLECTION_CENTER'\n          )\n          and \"organizations\".\"capability\" = 'RECEIVE'\n        )\n        or (\n          \"organizations\".\"type\" = 'TRANSPORT_PROVIDER'\n          and \"organizations\".\"capability\" = 'TRANSPORT'\n        )\n      "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.memberships": {
+      "name": "memberships",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "membership_role",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "membership_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "memberships_one_active_per_user_org_uidx": {
+          "name": "memberships_one_active_per_user_org_uidx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"memberships\".\"status\" = 'ACTIVE'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "memberships_organization_id_status_idx": {
+          "name": "memberships_organization_id_status_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "memberships_user_id_status_idx": {
+          "name": "memberships_user_id_status_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "memberships_user_id_users_id_fk": {
+          "name": "memberships_user_id_users_id_fk",
+          "tableFrom": "memberships",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "memberships_organization_id_organizations_id_fk": {
+          "name": "memberships_organization_id_organizations_id_fk",
+          "tableFrom": "memberships",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "memberships_ended_at_consistency_check": {
+          "name": "memberships_ended_at_consistency_check",
+          "value": "\n        (\n          \"memberships\".\"status\" = 'ACTIVE'\n          and \"memberships\".\"ended_at\" is null\n        )\n        or (\n          \"memberships\".\"status\" = 'INACTIVE'\n          and \"memberships\".\"ended_at\" is not null\n        )\n      "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sessions": {
+      "name": "sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "sessions_user_id_idx": {
+          "name": "sessions_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sessions_user_id_users_id_fk": {
+          "name": "sessions_user_id_users_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sessions_token_hash_unique": {
+          "name": "sessions_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.organization_locations": {
+      "name": "organization_locations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address_line1": {
+          "name": "address_line1",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address_line2": {
+          "name": "address_line2",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "city": {
+          "name": "city",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "postal_code": {
+          "name": "postal_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "landmark": {
+          "name": "landmark",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contact_name": {
+          "name": "contact_name",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contact_phone": {
+          "name": "contact_phone",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location": {
+          "name": "location",
+          "type": "geography(Point,4326)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_primary": {
+          "name": "is_primary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "status": {
+          "name": "status",
+          "type": "location_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "organization_locations_one_active_primary_uidx": {
+          "name": "organization_locations_one_active_primary_uidx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"organization_locations\".\"is_primary\" = true and \"organization_locations\".\"status\" = 'ACTIVE'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organization_locations_organization_id_status_idx": {
+          "name": "organization_locations_organization_id_status_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organization_locations_location_gix": {
+          "name": "organization_locations_location_gix",
+          "columns": [
+            {
+              "expression": "location",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gist",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "organization_locations_organization_id_organizations_id_fk": {
+          "name": "organization_locations_organization_id_organizations_id_fk",
+          "tableFrom": "organization_locations",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "organization_locations_id_organization_id_unique": {
+          "name": "organization_locations_id_organization_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "organization_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.organization_join_requests": {
+      "name": "organization_join_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "organization_join_request_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewed_by_user_id": {
+          "name": "reviewed_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "review_note": {
+          "name": "review_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "organization_join_requests_one_pending_per_user_org_uidx": {
+          "name": "organization_join_requests_one_pending_per_user_org_uidx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"organization_join_requests\".\"status\" = 'PENDING'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organization_join_requests_org_status_created_id_idx": {
+          "name": "organization_join_requests_org_status_created_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organization_join_requests_user_status_created_id_idx": {
+          "name": "organization_join_requests_user_status_created_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "organization_join_requests_organization_id_organizations_id_fk": {
+          "name": "organization_join_requests_organization_id_organizations_id_fk",
+          "tableFrom": "organization_join_requests",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "organization_join_requests_user_id_users_id_fk": {
+          "name": "organization_join_requests_user_id_users_id_fk",
+          "tableFrom": "organization_join_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "organization_join_requests_reviewed_by_user_id_users_id_fk": {
+          "name": "organization_join_requests_reviewed_by_user_id_users_id_fk",
+          "tableFrom": "organization_join_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "reviewed_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "organization_join_requests_review_metadata_check": {
+          "name": "organization_join_requests_review_metadata_check",
+          "value": "\n        (\n          \"organization_join_requests\".\"status\" in ('APPROVED', 'REJECTED')\n          and \"organization_join_requests\".\"reviewed_by_user_id\" is not null\n          and \"organization_join_requests\".\"reviewed_at\" is not null\n        )\n        or (\n          \"organization_join_requests\".\"status\" in ('PENDING', 'CANCELLED')\n          and \"organization_join_requests\".\"reviewed_by_user_id\" is null\n          and \"organization_join_requests\".\"reviewed_at\" is null\n        )\n      "
+        },
+        "organization_join_requests_message_length_check": {
+          "name": "organization_join_requests_message_length_check",
+          "value": "\"organization_join_requests\".\"message\" is null or char_length(\"organization_join_requests\".\"message\") <= 500"
+        },
+        "organization_join_requests_review_note_length_check": {
+          "name": "organization_join_requests_review_note_length_check",
+          "value": "\"organization_join_requests\".\"review_note\" is null or char_length(\"organization_join_requests\".\"review_note\") <= 500"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.audit_logs": {
+      "name": "audit_logs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "audit_action",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_type": {
+          "name": "resource_type",
+          "type": "audit_resource_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_id": {
+          "name": "resource_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "before_state": {
+          "name": "before_state",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "after_state": {
+          "name": "after_state",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_logs_created_at_id_idx": {
+          "name": "audit_logs_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_logs_actor_user_id_created_at_id_idx": {
+          "name": "audit_logs_actor_user_id_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "actor_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_logs_resource_type_resource_id_created_at_id_idx": {
+          "name": "audit_logs_resource_type_resource_id_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "resource_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "resource_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "audit_logs_actor_user_id_users_id_fk": {
+          "name": "audit_logs_actor_user_id_users_id_fk",
+          "tableFrom": "audit_logs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.donations": {
+      "name": "donations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_code": {
+          "name": "donation_code",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "donor_organization_id": {
+          "name": "donor_organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receiver_organization_id": {
+          "name": "receiver_organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donor_location_id": {
+          "name": "donor_location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donor_address_snapshot": {
+          "name": "donor_address_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donor_location": {
+          "name": "donor_location",
+          "type": "geography(Point,4326)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category": {
+          "name": "category",
+          "type": "donation_category",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "handover_method": {
+          "name": "handover_method",
+          "type": "donation_handover_method",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "donation_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PUBLISHED'"
+        },
+        "availability_state": {
+          "name": "availability_state",
+          "type": "donation_availability_state",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "available_from": {
+          "name": "available_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "available_until": {
+          "name": "available_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_request_received_at": {
+          "name": "first_request_received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "donations_donor_organization_id_created_at_id_idx": {
+          "name": "donations_donor_organization_id_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "donor_organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donations_receiver_organization_id_idx": {
+          "name": "donations_receiver_organization_id_idx",
+          "columns": [
+            {
+              "expression": "receiver_organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donations_status_availability_state_available_until_idx": {
+          "name": "donations_status_availability_state_available_until_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "availability_state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "available_until",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donations_donor_location_gix": {
+          "name": "donations_donor_location_gix",
+          "columns": [
+            {
+              "expression": "donor_location",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"donations\".\"donor_location\" is not null",
+          "concurrently": false,
+          "method": "gist",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "donations_donor_organization_id_organizations_id_fk": {
+          "name": "donations_donor_organization_id_organizations_id_fk",
+          "tableFrom": "donations",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "donor_organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donations_created_by_user_id_users_id_fk": {
+          "name": "donations_created_by_user_id_users_id_fk",
+          "tableFrom": "donations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donations_receiver_organization_id_organizations_id_fk": {
+          "name": "donations_receiver_organization_id_organizations_id_fk",
+          "tableFrom": "donations",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "receiver_organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donations_donor_location_id_organization_locations_id_fk": {
+          "name": "donations_donor_location_id_organization_locations_id_fk",
+          "tableFrom": "donations",
+          "tableTo": "organization_locations",
+          "columnsFrom": [
+            "donor_location_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donations_donor_location_owner_fk": {
+          "name": "donations_donor_location_owner_fk",
+          "tableFrom": "donations",
+          "tableTo": "organization_locations",
+          "columnsFrom": [
+            "donor_location_id",
+            "donor_organization_id"
+          ],
+          "columnsTo": [
+            "id",
+            "organization_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donations_donation_code_unique": {
+          "name": "donations_donation_code_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_code"
+          ]
+        },
+        "donations_donor_organization_id_idempotency_key_unique": {
+          "name": "donations_donor_organization_id_idempotency_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donor_organization_id",
+            "idempotency_key"
+          ]
+        },
+        "donations_id_receiver_organization_id_unique": {
+          "name": "donations_id_receiver_organization_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "receiver_organization_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donations_availability_window_check": {
+          "name": "donations_availability_window_check",
+          "value": "\"donations\".\"available_until\" > \"donations\".\"available_from\""
+        },
+        "donations_home_pickup_location_check": {
+          "name": "donations_home_pickup_location_check",
+          "value": "\n        \"donations\".\"handover_method\" <> 'HOME_PICKUP'\n        or (\n          \"donations\".\"donor_location_id\" is not null\n          and \"donations\".\"donor_address_snapshot\" is not null\n          and \"donations\".\"donor_location\" is not null\n        )\n      "
+        },
+        "donations_dropoff_receiver_check": {
+          "name": "donations_dropoff_receiver_check",
+          "value": "\n        \"donations\".\"handover_method\" <> 'COLLECTION_CENTER_DROPOFF'\n        or \"donations\".\"receiver_organization_id\" is not null\n      "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_food_details": {
+      "name": "donation_food_details",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "food_name": {
+          "name": "food_name",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "food_type": {
+          "name": "food_type",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prepared_at": {
+          "name": "prepared_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "use_by": {
+          "name": "use_by",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_condition": {
+          "name": "storage_condition",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dietary_type": {
+          "name": "dietary_type",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_food_details_donation_id_donations_id_fk": {
+          "name": "donation_food_details_donation_id_donations_id_fk",
+          "tableFrom": "donation_food_details",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_food_details_donation_id_unique": {
+          "name": "donation_food_details_donation_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_food_details_quantity_check": {
+          "name": "donation_food_details_quantity_check",
+          "value": "\"donation_food_details\".\"quantity\" > 0"
+        },
+        "donation_food_details_unit_canonical_check": {
+          "name": "donation_food_details_unit_canonical_check",
+          "value": "\"donation_food_details\".\"unit\" ~ '^[A-Z][A-Z0-9_]*$'"
+        },
+        "donation_food_details_count_unit_whole_check": {
+          "name": "donation_food_details_count_unit_whole_check",
+          "value": "\"donation_food_details\".\"unit\" not in ('PIECE', 'PAIR', 'SET') or \"donation_food_details\".\"quantity\" = trunc(\"donation_food_details\".\"quantity\")"
+        },
+        "donation_food_details_use_by_check": {
+          "name": "donation_food_details_use_by_check",
+          "value": "\"donation_food_details\".\"use_by\" > \"donation_food_details\".\"prepared_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_clothing_items": {
+      "name": "donation_clothing_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_type": {
+          "name": "item_type",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suitable_for": {
+          "name": "suitable_for",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "age_group": {
+          "name": "age_group",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size": {
+          "name": "size",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition": {
+          "name": "condition",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "season": {
+          "name": "season",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_clothing_items_donation_id_donations_id_fk": {
+          "name": "donation_clothing_items_donation_id_donations_id_fk",
+          "tableFrom": "donation_clothing_items",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_clothing_items_donation_id_sort_order_unique": {
+          "name": "donation_clothing_items_donation_id_sort_order_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_id",
+            "sort_order"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_clothing_items_quantity_check": {
+          "name": "donation_clothing_items_quantity_check",
+          "value": "\"donation_clothing_items\".\"quantity\" > 0"
+        },
+        "donation_clothing_items_unit_canonical_check": {
+          "name": "donation_clothing_items_unit_canonical_check",
+          "value": "\"donation_clothing_items\".\"unit\" ~ '^[A-Z][A-Z0-9_]*$'"
+        },
+        "donation_clothing_items_count_unit_whole_check": {
+          "name": "donation_clothing_items_count_unit_whole_check",
+          "value": "\"donation_clothing_items\".\"unit\" not in ('PIECE', 'PAIR', 'SET') or \"donation_clothing_items\".\"quantity\" = trunc(\"donation_clothing_items\".\"quantity\")"
+        },
+        "donation_clothing_items_sort_order_check": {
+          "name": "donation_clothing_items_sort_order_check",
+          "value": "\"donation_clothing_items\".\"sort_order\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_puja_details": {
+      "name": "donation_puja_details",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "material_type": {
+          "name": "material_type",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "material_name": {
+          "name": "material_name",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition": {
+          "name": "condition",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "freshness": {
+          "name": "freshness",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "usable_until": {
+          "name": "usable_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "special_handling": {
+          "name": "special_handling",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restrictions": {
+          "name": "restrictions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_puja_details_donation_id_donations_id_fk": {
+          "name": "donation_puja_details_donation_id_donations_id_fk",
+          "tableFrom": "donation_puja_details",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_puja_details_donation_id_unique": {
+          "name": "donation_puja_details_donation_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_puja_details_quantity_check": {
+          "name": "donation_puja_details_quantity_check",
+          "value": "\"donation_puja_details\".\"quantity\" > 0"
+        },
+        "donation_puja_details_unit_canonical_check": {
+          "name": "donation_puja_details_unit_canonical_check",
+          "value": "\"donation_puja_details\".\"unit\" ~ '^[A-Z][A-Z0-9_]*$'"
+        },
+        "donation_puja_details_count_unit_whole_check": {
+          "name": "donation_puja_details_count_unit_whole_check",
+          "value": "\"donation_puja_details\".\"unit\" not in ('PIECE', 'PAIR', 'SET') or \"donation_puja_details\".\"quantity\" = trunc(\"donation_puja_details\".\"quantity\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_upload_assets": {
+      "name": "donation_upload_assets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donor_organization_id": {
+          "name": "donor_organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uploaded_by_user_id": {
+          "name": "uploaded_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'CLOUDINARY'"
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secure_url": {
+          "name": "secure_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_format": {
+          "name": "file_format",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_size_bytes": {
+          "name": "file_size_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "donation_upload_asset_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'TEMPORARY'"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_upload_assets_uploaded_by_user_id_users_id_fk": {
+          "name": "donation_upload_assets_uploaded_by_user_id_users_id_fk",
+          "tableFrom": "donation_upload_assets",
+          "tableTo": "users",
+          "columnsFrom": [
+            "uploaded_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_upload_assets_donor_organization_fk": {
+          "name": "donation_upload_assets_donor_organization_fk",
+          "tableFrom": "donation_upload_assets",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "donor_organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_upload_assets_public_id_unique": {
+          "name": "donation_upload_assets_public_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_upload_assets_file_size_check": {
+          "name": "donation_upload_assets_file_size_check",
+          "value": "\"donation_upload_assets\".\"file_size_bytes\" > 0"
+        },
+        "donation_upload_assets_file_format_check": {
+          "name": "donation_upload_assets_file_format_check",
+          "value": "\"donation_upload_assets\".\"file_format\" in ('jpg', 'png', 'webp')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_photos": {
+      "name": "donation_photos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "upload_asset_id": {
+          "name": "upload_asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_photos_donation_id_donations_id_fk": {
+          "name": "donation_photos_donation_id_donations_id_fk",
+          "tableFrom": "donation_photos",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_photos_upload_asset_id_donation_upload_assets_id_fk": {
+          "name": "donation_photos_upload_asset_id_donation_upload_assets_id_fk",
+          "tableFrom": "donation_photos",
+          "tableTo": "donation_upload_assets",
+          "columnsFrom": [
+            "upload_asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_photos_upload_asset_id_unique": {
+          "name": "donation_photos_upload_asset_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "upload_asset_id"
+          ]
+        },
+        "donation_photos_donation_id_sort_order_unique": {
+          "name": "donation_photos_donation_id_sort_order_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_id",
+            "sort_order"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_photos_sort_order_check": {
+          "name": "donation_photos_sort_order_check",
+          "value": "\"donation_photos\".\"sort_order\" in (1, 2)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_catalog_options": {
+      "name": "donation_catalog_options",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "category": {
+          "name": "category",
+          "type": "donation_category",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field_key": {
+          "name": "field_key",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_option_id": {
+          "name": "parent_option_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "quantity_precision": {
+          "name": "quantity_precision",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requires_size": {
+          "name": "requires_size",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_catalog_options_parent_option_fk": {
+          "name": "donation_catalog_options_parent_option_fk",
+          "tableFrom": "donation_catalog_options",
+          "tableTo": "donation_catalog_options",
+          "columnsFrom": [
+            "parent_option_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_catalog_options_category_field_key_value_unique": {
+          "name": "donation_catalog_options_category_field_key_value_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "category",
+            "field_key",
+            "value"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_catalog_options_quantity_precision_check": {
+          "name": "donation_catalog_options_quantity_precision_check",
+          "value": "\"donation_catalog_options\".\"quantity_precision\" is null or \"donation_catalog_options\".\"quantity_precision\" between 0 and 3"
+        },
+        "donation_catalog_options_requires_size_check": {
+          "name": "donation_catalog_options_requires_size_check",
+          "value": "\"donation_catalog_options\".\"requires_size\" is null or \"donation_catalog_options\".\"category\" = 'CLOTHING'"
+        },
+        "donation_catalog_options_unit_precision_check": {
+          "name": "donation_catalog_options_unit_precision_check",
+          "value": "\"donation_catalog_options\".\"field_key\" <> 'unit' or \"donation_catalog_options\".\"quantity_precision\" is not null"
+        },
+        "donation_catalog_options_unit_value_check": {
+          "name": "donation_catalog_options_unit_value_check",
+          "value": "\"donation_catalog_options\".\"field_key\" <> 'unit' or \"donation_catalog_options\".\"value\" ~ '^[A-Z][A-Z0-9_]*$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.organization_receiving_categories": {
+      "name": "organization_receiving_categories",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "donation_category",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "organization_receiving_categories_organization_fk": {
+          "name": "organization_receiving_categories_organization_fk",
+          "tableFrom": "organization_receiving_categories",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "organization_receiving_categories_org_category_unique": {
+          "name": "organization_receiving_categories_org_category_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "organization_id",
+            "category"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.donation_requests": {
+      "name": "donation_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receiver_organization_id": {
+          "name": "receiver_organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receiver_location_id": {
+          "name": "receiver_location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_by_user_id": {
+          "name": "requested_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "donation_request_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDING'"
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "coordination_deadline_at": {
+          "name": "coordination_deadline_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "coordination_confirmed_at": {
+          "name": "coordination_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "donation_requests_one_active_per_receiver_uidx": {
+          "name": "donation_requests_one_active_per_receiver_uidx",
+          "columns": [
+            {
+              "expression": "donation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "receiver_organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"donation_requests\".\"status\" in ('PENDING', 'COORDINATION_PENDING', 'COORDINATED')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donation_requests_one_coordination_pending_uidx": {
+          "name": "donation_requests_one_coordination_pending_uidx",
+          "columns": [
+            {
+              "expression": "donation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"donation_requests\".\"status\" = 'COORDINATION_PENDING'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donation_requests_one_accepted_receiver_uidx": {
+          "name": "donation_requests_one_accepted_receiver_uidx",
+          "columns": [
+            {
+              "expression": "donation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"donation_requests\".\"status\" in ('COORDINATION_PENDING', 'COORDINATED')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donation_requests_donation_id_created_at_idx": {
+          "name": "donation_requests_donation_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "donation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donation_requests_receiver_status_created_at_idx": {
+          "name": "donation_requests_receiver_status_created_at_idx",
+          "columns": [
+            {
+              "expression": "receiver_organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "donation_requests_donation_id_donations_id_fk": {
+          "name": "donation_requests_donation_id_donations_id_fk",
+          "tableFrom": "donation_requests",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_requests_receiver_organization_id_organizations_id_fk": {
+          "name": "donation_requests_receiver_organization_id_organizations_id_fk",
+          "tableFrom": "donation_requests",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "receiver_organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_requests_requested_by_user_id_users_id_fk": {
+          "name": "donation_requests_requested_by_user_id_users_id_fk",
+          "tableFrom": "donation_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "requested_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_requests_receiver_location_fk": {
+          "name": "donation_requests_receiver_location_fk",
+          "tableFrom": "donation_requests",
+          "tableTo": "organization_locations",
+          "columnsFrom": [
+            "receiver_location_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_requests_receiver_location_owner_fk": {
+          "name": "donation_requests_receiver_location_owner_fk",
+          "tableFrom": "donation_requests",
+          "tableTo": "organization_locations",
+          "columnsFrom": [
+            "receiver_location_id",
+            "receiver_organization_id"
+          ],
+          "columnsTo": [
+            "id",
+            "organization_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_requests_id_donation_id_unique": {
+          "name": "donation_requests_id_donation_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "donation_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_requests_coordination_deadline_check": {
+          "name": "donation_requests_coordination_deadline_check",
+          "value": "\n        \"donation_requests\".\"status\" <> 'COORDINATION_PENDING'\n        or \"donation_requests\".\"coordination_deadline_at\" is not null\n      "
+        },
+        "donation_requests_coordination_confirmed_check": {
+          "name": "donation_requests_coordination_confirmed_check",
+          "value": "\n        \"donation_requests\".\"status\" <> 'COORDINATED'\n        or \"donation_requests\".\"coordination_confirmed_at\" is not null\n      "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_dropoffs": {
+      "name": "donation_dropoffs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "collection_center_organization_id": {
+          "name": "collection_center_organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "collection_center_location_id": {
+          "name": "collection_center_location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "donation_dropoff_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'AWAITING_DROPOFF'"
+        },
+        "arrived_at": {
+          "name": "arrived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "donation_dropoffs_center_status_created_at_idx": {
+          "name": "donation_dropoffs_center_status_created_at_idx",
+          "columns": [
+            {
+              "expression": "collection_center_organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "donation_dropoffs_donation_id_donations_id_fk": {
+          "name": "donation_dropoffs_donation_id_donations_id_fk",
+          "tableFrom": "donation_dropoffs",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_dropoffs_donation_receiver_fk": {
+          "name": "donation_dropoffs_donation_receiver_fk",
+          "tableFrom": "donation_dropoffs",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id",
+            "collection_center_organization_id"
+          ],
+          "columnsTo": [
+            "id",
+            "receiver_organization_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_dropoffs_center_organization_fk": {
+          "name": "donation_dropoffs_center_organization_fk",
+          "tableFrom": "donation_dropoffs",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "collection_center_organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_dropoffs_center_location_fk": {
+          "name": "donation_dropoffs_center_location_fk",
+          "tableFrom": "donation_dropoffs",
+          "tableTo": "organization_locations",
+          "columnsFrom": [
+            "collection_center_location_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_dropoffs_center_location_owner_fk": {
+          "name": "donation_dropoffs_center_location_owner_fk",
+          "tableFrom": "donation_dropoffs",
+          "tableTo": "organization_locations",
+          "columnsFrom": [
+            "collection_center_location_id",
+            "collection_center_organization_id"
+          ],
+          "columnsTo": [
+            "id",
+            "organization_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_dropoffs_donation_id_unique": {
+          "name": "donation_dropoffs_donation_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_id"
+          ]
+        },
+        "donation_dropoffs_id_donation_id_unique": {
+          "name": "donation_dropoffs_id_donation_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "donation_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_dropoffs_arrived_at_check": {
+          "name": "donation_dropoffs_arrived_at_check",
+          "value": "\n        \"donation_dropoffs\".\"status\" not in ('PENDING_VERIFICATION', 'VERIFIED')\n        or \"donation_dropoffs\".\"arrived_at\" is not null\n      "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_verifications": {
+      "name": "donation_verifications",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "donation_request_id": {
+          "name": "donation_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donation_dropoff_id": {
+          "name": "donation_dropoff_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verified_by_user_id": {
+          "name": "verified_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "donation_verification_outcome",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "verification_notes": {
+          "name": "verification_notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verified_at": {
+          "name": "verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finalized_at": {
+          "name": "finalized_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "receiver_address_snapshot": {
+          "name": "receiver_address_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_verifications_donation_id_donations_id_fk": {
+          "name": "donation_verifications_donation_id_donations_id_fk",
+          "tableFrom": "donation_verifications",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verifications_verified_by_user_id_users_id_fk": {
+          "name": "donation_verifications_verified_by_user_id_users_id_fk",
+          "tableFrom": "donation_verifications",
+          "tableTo": "users",
+          "columnsFrom": [
+            "verified_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verifications_request_fk": {
+          "name": "donation_verifications_request_fk",
+          "tableFrom": "donation_verifications",
+          "tableTo": "donation_requests",
+          "columnsFrom": [
+            "donation_request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verifications_request_donation_fk": {
+          "name": "donation_verifications_request_donation_fk",
+          "tableFrom": "donation_verifications",
+          "tableTo": "donation_requests",
+          "columnsFrom": [
+            "donation_request_id",
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id",
+            "donation_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verifications_dropoff_fk": {
+          "name": "donation_verifications_dropoff_fk",
+          "tableFrom": "donation_verifications",
+          "tableTo": "donation_dropoffs",
+          "columnsFrom": [
+            "donation_dropoff_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verifications_dropoff_donation_fk": {
+          "name": "donation_verifications_dropoff_donation_fk",
+          "tableFrom": "donation_verifications",
+          "tableTo": "donation_dropoffs",
+          "columnsFrom": [
+            "donation_dropoff_id",
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id",
+            "donation_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_verifications_donation_id_unique": {
+          "name": "donation_verifications_donation_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_verifications_one_source_check": {
+          "name": "donation_verifications_one_source_check",
+          "value": "num_nonnulls(\"donation_verifications\".\"donation_request_id\", \"donation_verifications\".\"donation_dropoff_id\") = 1"
+        },
+        "donation_verifications_finalized_snapshot_check": {
+          "name": "donation_verifications_finalized_snapshot_check",
+          "value": "\"donation_verifications\".\"finalized_at\" is null or \"donation_verifications\".\"receiver_address_snapshot\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_verification_items": {
+      "name": "donation_verification_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "verification_id": {
+          "name": "verification_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "donation_food_detail_id": {
+          "name": "donation_food_detail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donation_clothing_item_id": {
+          "name": "donation_clothing_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "donation_puja_detail_id": {
+          "name": "donation_puja_detail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "declared_quantity": {
+          "name": "declared_quantity",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_quantity": {
+          "name": "accepted_quantity",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition": {
+          "name": "condition",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rejection_reason": {
+          "name": "rejection_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "donation_verification_items_food_detail_uidx": {
+          "name": "donation_verification_items_food_detail_uidx",
+          "columns": [
+            {
+              "expression": "donation_food_detail_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"donation_verification_items\".\"donation_food_detail_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donation_verification_items_clothing_item_uidx": {
+          "name": "donation_verification_items_clothing_item_uidx",
+          "columns": [
+            {
+              "expression": "donation_clothing_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"donation_verification_items\".\"donation_clothing_item_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "donation_verification_items_puja_detail_uidx": {
+          "name": "donation_verification_items_puja_detail_uidx",
+          "columns": [
+            {
+              "expression": "donation_puja_detail_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"donation_verification_items\".\"donation_puja_detail_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "donation_verification_items_verification_fk": {
+          "name": "donation_verification_items_verification_fk",
+          "tableFrom": "donation_verification_items",
+          "tableTo": "donation_verifications",
+          "columnsFrom": [
+            "verification_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verification_items_food_detail_fk": {
+          "name": "donation_verification_items_food_detail_fk",
+          "tableFrom": "donation_verification_items",
+          "tableTo": "donation_food_details",
+          "columnsFrom": [
+            "donation_food_detail_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verification_items_clothing_item_fk": {
+          "name": "donation_verification_items_clothing_item_fk",
+          "tableFrom": "donation_verification_items",
+          "tableTo": "donation_clothing_items",
+          "columnsFrom": [
+            "donation_clothing_item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_verification_items_puja_detail_fk": {
+          "name": "donation_verification_items_puja_detail_fk",
+          "tableFrom": "donation_verification_items",
+          "tableTo": "donation_puja_details",
+          "columnsFrom": [
+            "donation_puja_detail_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "donation_verification_items_one_target_check": {
+          "name": "donation_verification_items_one_target_check",
+          "value": "num_nonnulls(\"donation_verification_items\".\"donation_food_detail_id\", \"donation_verification_items\".\"donation_clothing_item_id\", \"donation_verification_items\".\"donation_puja_detail_id\") = 1"
+        },
+        "donation_verification_items_declared_quantity_check": {
+          "name": "donation_verification_items_declared_quantity_check",
+          "value": "\"donation_verification_items\".\"declared_quantity\" > 0"
+        },
+        "donation_verification_items_accepted_quantity_check": {
+          "name": "donation_verification_items_accepted_quantity_check",
+          "value": "\"donation_verification_items\".\"accepted_quantity\" >= 0 and \"donation_verification_items\".\"accepted_quantity\" <= \"donation_verification_items\".\"declared_quantity\""
+        },
+        "donation_verification_items_count_unit_whole_check": {
+          "name": "donation_verification_items_count_unit_whole_check",
+          "value": "\"donation_verification_items\".\"unit\" not in ('PIECE', 'PAIR', 'SET') or \"donation_verification_items\".\"accepted_quantity\" = trunc(\"donation_verification_items\".\"accepted_quantity\")"
+        },
+        "donation_verification_items_rejection_reason_check": {
+          "name": "donation_verification_items_rejection_reason_check",
+          "value": "\n        \"donation_verification_items\".\"accepted_quantity\" = \"donation_verification_items\".\"declared_quantity\"\n        or \"donation_verification_items\".\"rejection_reason\" is not null\n      "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_certificates": {
+      "name": "donation_certificates",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "certificate_number": {
+          "name": "certificate_number",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_at": {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "donation_certificates_donation_id_donations_id_fk": {
+          "name": "donation_certificates_donation_id_donations_id_fk",
+          "tableFrom": "donation_certificates",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "donation_certificates_donation_id_unique": {
+          "name": "donation_certificates_donation_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "donation_id"
+          ]
+        },
+        "donation_certificates_certificate_number_unique": {
+          "name": "donation_certificates_certificate_number_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "certificate_number"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "donation_certificates_number_format_check": {
+          "name": "donation_certificates_number_format_check",
+          "value": "\"donation_certificates\".\"certificate_number\" ~ '^RG-CERT-[0-9]{4}-[0-9]{6,}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.donation_events": {
+      "name": "donation_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "donation_id": {
+          "name": "donation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "donation_event_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_organization_id": {
+          "name": "actor_organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "from_status": {
+          "name": "from_status",
+          "type": "donation_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_status": {
+          "name": "to_status",
+          "type": "donation_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "donation_events_donation_id_created_at_id_idx": {
+          "name": "donation_events_donation_id_created_at_id_idx",
+          "columns": [
+            {
+              "expression": "donation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "donation_events_donation_id_donations_id_fk": {
+          "name": "donation_events_donation_id_donations_id_fk",
+          "tableFrom": "donation_events",
+          "tableTo": "donations",
+          "columnsFrom": [
+            "donation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_events_actor_user_id_users_id_fk": {
+          "name": "donation_events_actor_user_id_users_id_fk",
+          "tableFrom": "donation_events",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "donation_events_actor_organization_id_organizations_id_fk": {
+          "name": "donation_events_actor_organization_id_organizations_id_fk",
+          "tableFrom": "donation_events",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "actor_organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.audit_action": {
+      "name": "audit_action",
+      "schema": "public",
+      "values": [
+        "USER_SUSPENDED",
+        "USER_REACTIVATED",
+        "ORGANIZATION_APPROVED",
+        "ORGANIZATION_REJECTED",
+        "ORGANIZATION_SUSPENDED",
+        "ORGANIZATION_REACTIVATED",
+        "JOIN_REQUEST_APPROVED",
+        "JOIN_REQUEST_REJECTED",
+        "MEMBERSHIP_ROLE_CHANGED",
+        "MEMBERSHIP_REMOVED",
+        "MEMBERSHIP_LEFT",
+        "DONATION_PUBLISHED",
+        "DONATION_UPDATED",
+        "DONATION_CANCELLED",
+        "DONATION_REPUBLISHED",
+        "DONATION_REQUEST_ACCEPTED",
+        "DONATION_REQUEST_REJECTED",
+        "DONATION_VERIFIED"
+      ]
+    },
+    "public.audit_resource_type": {
+      "name": "audit_resource_type",
+      "schema": "public",
+      "values": [
+        "USER",
+        "ORGANIZATION",
+        "ORGANIZATION_JOIN_REQUEST",
+        "MEMBERSHIP",
+        "DONATION",
+        "DONATION_REQUEST"
+      ]
+    },
+    "public.donation_availability_state": {
+      "name": "donation_availability_state",
+      "schema": "public",
+      "values": [
+        "ACTIVE",
+        "AWAITING_REPUBLISH",
+        "EXPIRED"
+      ]
+    },
+    "public.donation_category": {
+      "name": "donation_category",
+      "schema": "public",
+      "values": [
+        "FOOD",
+        "CLOTHING",
+        "PUJA"
+      ]
+    },
+    "public.donation_dropoff_status": {
+      "name": "donation_dropoff_status",
+      "schema": "public",
+      "values": [
+        "AWAITING_DROPOFF",
+        "PENDING_VERIFICATION",
+        "VERIFIED",
+        "CANCELLED"
+      ]
+    },
+    "public.donation_event_type": {
+      "name": "donation_event_type",
+      "schema": "public",
+      "values": [
+        "DONATION_PUBLISHED",
+        "DONATION_UPDATED",
+        "DONATION_CANCELLED",
+        "DONATION_EXPIRED",
+        "REQUEST_RECEIVED",
+        "REQUEST_ACCEPTED",
+        "REQUEST_REJECTED",
+        "COORDINATION_CONFIRMED",
+        "COORDINATION_EXPIRED",
+        "OTHER_REQUESTS_CLOSED",
+        "DONATION_VERIFIED",
+        "DONATION_REPUBLISH_REQUESTED",
+        "DONATION_REPUBLISHED"
+      ]
+    },
+    "public.donation_handover_method": {
+      "name": "donation_handover_method",
+      "schema": "public",
+      "values": [
+        "HOME_PICKUP",
+        "COLLECTION_CENTER_DROPOFF"
+      ]
+    },
+    "public.donation_request_status": {
+      "name": "donation_request_status",
+      "schema": "public",
+      "values": [
+        "PENDING",
+        "COORDINATION_PENDING",
+        "COORDINATED",
+        "EXPIRED",
+        "REJECTED",
+        "CLOSED"
+      ]
+    },
+    "public.donation_status": {
+      "name": "donation_status",
+      "schema": "public",
+      "values": [
+        "PUBLISHED",
+        "IN_PROGRESS",
+        "COMPLETED",
+        "PARTIALLY_ACCEPTED",
+        "REJECTED",
+        "CANCELLED",
+        "EXPIRED"
+      ]
+    },
+    "public.donation_upload_asset_status": {
+      "name": "donation_upload_asset_status",
+      "schema": "public",
+      "values": [
+        "TEMPORARY",
+        "ATTACHED",
+        "DELETED"
+      ]
+    },
+    "public.donation_verification_outcome": {
+      "name": "donation_verification_outcome",
+      "schema": "public",
+      "values": [
+        "FULLY_ACCEPTED",
+        "PARTIALLY_ACCEPTED",
+        "REJECTED"
+      ]
+    },
+    "public.location_status": {
+      "name": "location_status",
+      "schema": "public",
+      "values": [
+        "ACTIVE",
+        "INACTIVE"
+      ]
+    },
+    "public.membership_role": {
+      "name": "membership_role",
+      "schema": "public",
+      "values": [
+        "OWNER",
+        "ADMIN",
+        "MANAGER",
+        "OPERATOR",
+        "MEMBER"
+      ]
+    },
+    "public.membership_status": {
+      "name": "membership_status",
+      "schema": "public",
+      "values": [
+        "ACTIVE",
+        "INACTIVE"
+      ]
+    },
+    "public.organization_capability": {
+      "name": "organization_capability",
+      "schema": "public",
+      "values": [
+        "DONATE",
+        "RECEIVE",
+        "TRANSPORT"
+      ]
+    },
+    "public.organization_join_request_status": {
+      "name": "organization_join_request_status",
+      "schema": "public",
+      "values": [
+        "PENDING",
+        "APPROVED",
+        "REJECTED",
+        "CANCELLED"
+      ]
+    },
+    "public.organization_status": {
+      "name": "organization_status",
+      "schema": "public",
+      "values": [
+        "PENDING_VERIFICATION",
+        "ACTIVE",
+        "REJECTED",
+        "SUSPENDED"
+      ]
+    },
+    "public.organization_type": {
+      "name": "organization_type",
+      "schema": "public",
+      "values": [
+        "HOUSEHOLD",
+        "RESTAURANT",
+        "HOTEL",
+        "GROCERY_STORE",
+        "FOOD_BUSINESS",
+        "EVENT_ORGANIZER",
+        "OTHER",
+        "NGO",
+        "SHELTER",
+        "COMMUNITY_KITCHEN",
+        "TRANSPORT_PROVIDER",
+        "COLLECTION_CENTER"
+      ]
+    },
+    "public.platform_role": {
+      "name": "platform_role",
+      "schema": "public",
+      "values": [
+        "USER",
+        "SUPER_ADMIN"
+      ]
+    },
+    "public.user_status": {
+      "name": "user_status",
+      "schema": "public",
+      "values": [
+        "ACTIVE",
+        "SUSPENDED"
+      ]
+    }
+  },
+  "schemas": {},
+  "sequences": {
+    "public.donation_certificate_number_seq": {
+      "name": "donation_certificate_number_seq",
+      "schema": "public",
+      "increment": "1",
+      "startWith": "1",
+      "minValue": "1",
+      "maxValue": "9223372036854775807",
+      "cache": "1",
+      "cycle": false
+    }
+  },
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

@@ -64,6 +64,13 @@
       "when": 1797607927285,
       "tag": "0008_membership_audit_enums",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798023565625,
+      "tag": "0009_donations",
+      "breakpoints": true
     }
   ]
 }

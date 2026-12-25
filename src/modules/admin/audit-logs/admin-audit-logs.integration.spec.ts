@@ -55,6 +55,13 @@ const ACTION_LOG_IDS = [
   '1a444444-4444-4444-8444-444444444458',
   '1a444444-4444-4444-8444-444444444459',
   '1a444444-4444-4444-8444-44444444445a',
+  '1a444444-4444-4444-8444-44444444445b',
+  '1a444444-4444-4444-8444-44444444445c',
+  '1a444444-4444-4444-8444-44444444445d',
+  '1a444444-4444-4444-8444-44444444445e',
+  '1a444444-4444-4444-8444-44444444445f',
+  '1a444444-4444-4444-8444-444444444460',
+  '1a444444-4444-4444-8444-444444444461',
 ] as const;
 
 describe('AdminAuditLogsService PostgreSQL integration', () => {
@@ -349,6 +356,37 @@ describe('AdminAuditLogsService PostgreSQL integration', () => {
     );
   });
 
+  it.each([
+    [
+      'DONATION',
+      [
+        'DONATION_CANCELLED',
+        'DONATION_PUBLISHED',
+        'DONATION_REPUBLISHED',
+        'DONATION_UPDATED',
+        'DONATION_VERIFIED',
+      ],
+    ],
+    [
+      'DONATION_REQUEST',
+      ['DONATION_REQUEST_ACCEPTED', 'DONATION_REQUEST_REJECTED'],
+    ],
+  ] as const)(
+    'filters by resource type %s and returns its donation actions',
+    async (resourceType, actions) => {
+      const result = await service.listAuditLogs({
+        actorUserId: IDS.actor,
+        resourceType,
+        limit: 50,
+      });
+
+      expect(result.items.map((item) => item.action).sort()).toEqual(actions);
+      expect(result.items.map((item) => item.resourceType)).toEqual(
+        actions.map(() => resourceType),
+      );
+    },
+  );
+
   it('sanitizes stored JSONB snapshots and metadata', async () => {
     const allowed = await service.listAuditLogs({
       actorUserId: IDS.actor,
@@ -615,8 +653,7 @@ function auditRow(input: {
   id: string;
   actorUserId: string;
   action: (typeof ADMIN_AUDIT_LOG_ACTIONS)[number];
-  resourceType:
-    'USER' | 'ORGANIZATION' | 'ORGANIZATION_JOIN_REQUEST' | 'MEMBERSHIP';
+  resourceType: ReturnType<typeof resourceTypeForAction>;
   resourceId: string;
   createdAt: Date;
   beforeState: Record<string, unknown> | null;
@@ -638,7 +675,19 @@ function auditRow(input: {
 
 function resourceTypeForAction(
   action: (typeof ADMIN_AUDIT_LOG_ACTIONS)[number],
-): 'USER' | 'ORGANIZATION' | 'ORGANIZATION_JOIN_REQUEST' | 'MEMBERSHIP' {
+):
+  | 'USER'
+  | 'ORGANIZATION'
+  | 'ORGANIZATION_JOIN_REQUEST'
+  | 'MEMBERSHIP'
+  | 'DONATION'
+  | 'DONATION_REQUEST' {
+  if (action.startsWith('DONATION_REQUEST_')) {
+    return 'DONATION_REQUEST';
+  }
+  if (action.startsWith('DONATION_')) {
+    return 'DONATION';
+  }
   if (action.startsWith('USER_')) {
     return 'USER';
   }

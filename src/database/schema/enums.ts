@@ -70,6 +70,13 @@ export const auditActionEnum = pgEnum('audit_action', [
   'MEMBERSHIP_ROLE_CHANGED',
   'MEMBERSHIP_REMOVED',
   'MEMBERSHIP_LEFT',
+  'DONATION_PUBLISHED',
+  'DONATION_UPDATED',
+  'DONATION_CANCELLED',
+  'DONATION_REPUBLISHED',
+  'DONATION_REQUEST_ACCEPTED',
+  'DONATION_REQUEST_REJECTED',
+  'DONATION_VERIFIED',
 ]);
 
 export const auditResourceTypeEnum = pgEnum('audit_resource_type', [
@@ -77,4 +84,74 @@ export const auditResourceTypeEnum = pgEnum('audit_resource_type', [
   'ORGANIZATION',
   'ORGANIZATION_JOIN_REQUEST',
   'MEMBERSHIP',
+  'DONATION',
+  'DONATION_REQUEST',
+]);
+
+export const donationCategoryEnum = pgEnum('donation_category', [
+  'FOOD',
+  'CLOTHING',
+  'PUJA',
+]);
+
+export const donationHandoverMethodEnum = pgEnum('donation_handover_method', [
+  'HOME_PICKUP',
+  'COLLECTION_CENTER_DROPOFF',
+]);
+
+export const donationStatusEnum = pgEnum('donation_status', [
+  'PUBLISHED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'PARTIALLY_ACCEPTED',
+  'REJECTED',
+  'CANCELLED',
+  'EXPIRED',
+]);
+
+export const donationAvailabilityStateEnum = pgEnum(
+  'donation_availability_state',
+  ['ACTIVE', 'AWAITING_REPUBLISH', 'EXPIRED'],
+);
+
+export const donationRequestStatusEnum = pgEnum('donation_request_status', [
+  'PENDING',
+  'COORDINATION_PENDING',
+  'COORDINATED',
+  'EXPIRED',
+  'REJECTED',
+  'CLOSED',
+]);
+
+export const donationDropoffStatusEnum = pgEnum('donation_dropoff_status', [
+  'AWAITING_DROPOFF',
+  'PENDING_VERIFICATION',
+  'VERIFIED',
+  'CANCELLED',
+]);
+
+export const donationVerificationOutcomeEnum = pgEnum(
+  'donation_verification_outcome',
+  ['FULLY_ACCEPTED', 'PARTIALLY_ACCEPTED', 'REJECTED'],
+);
+
+export const donationUploadAssetStatusEnum = pgEnum(
+  'donation_upload_asset_status',
+  ['TEMPORARY', 'ATTACHED', 'DELETED'],
+);
+
+export const donationEventTypeEnum = pgEnum('donation_event_type', [
+  'DONATION_PUBLISHED',
+  'DONATION_UPDATED',
+  'DONATION_CANCELLED',
+  'DONATION_EXPIRED',
+  'REQUEST_RECEIVED',
+  'REQUEST_ACCEPTED',
+  'REQUEST_REJECTED',
+  'COORDINATION_CONFIRMED',
+  'COORDINATION_EXPIRED',
+  'OTHER_REQUESTS_CLOSED',
+  'DONATION_VERIFIED',
+  'DONATION_REPUBLISH_REQUESTED',
+  'DONATION_REPUBLISHED',
 ]);
