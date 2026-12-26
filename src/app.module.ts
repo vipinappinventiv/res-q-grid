@@ -14,6 +14,7 @@ import { DatabaseModule } from './database/database.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { DonationsModule } from './modules/donations/donations.module';
 import { HealthModule } from './modules/health/health.module';
 import { EmailModule } from './modules/notifications/email/email.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
@@ -50,6 +51,7 @@ import { RedisModule } from './redis/redis.module';
     AdminModule,
     AuditLogsModule,
     OrganizationsModule,
+    DonationsModule,
     HealthModule,
     loggerModule(),
   ],

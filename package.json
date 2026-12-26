@@ -22,6 +22,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:seed:donation-catalog": "ts-node -r tsconfig-paths/register --project tsconfig.cli.json src/cli/seed-donation-catalog.ts",
     "admin:bootstrap": "ts-node -r tsconfig-paths/register --project tsconfig.cli.json src/cli/admin-bootstrap.ts"
   },
   "dependencies": {

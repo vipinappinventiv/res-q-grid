@@ -438,3 +438,9 @@ export const ADMIN_AUDIT_LOGS_CURSOR_INVALID_MESSAGE =
 
 export const ADMIN_AUDIT_LOGS_DATE_RANGE_MESSAGE =
   'createdFrom must be earlier than or equal to createdTo.';
+
+export const DONATION_CATALOG_OPTIONS_SUMMARY =
+  'List active donation dropdown options by category and field';
+
+export const DONATION_CATALOG_OPTIONS_FETCHED_MESSAGE =
+  'Donation catalog options fetched successfully.';
