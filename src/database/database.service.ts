@@ -17,6 +17,13 @@ import * as schema from './schema';
 
 export type Database = PostgresJsDatabase<typeof schema>;
 
+export type DatabaseTransaction = Parameters<
+  Parameters<Database['transaction']>[0]
+>[0];
+
+/** The global connection or an open transaction; queries run on whichever is passed. */
+export type DatabaseExecutor = Database | DatabaseTransaction;
+
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   readonly db: Database;
