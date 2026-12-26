@@ -1,5 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres, { type Sql } from 'postgres';
@@ -10,18 +12,18 @@ import type {
 } from '../../../database/database.service';
 import { MembershipRepository } from '../../../database/repositories/membership.repository';
 import { OrganizationRepository } from '../../../database/repositories/organization.repository';
+import { resolveEnvFilePath } from '../../../config/env-file';
 import * as schema from '../../../database/schema';
 import { OrganizationAccessService } from './organization-access.service';
 
 /**
  * Repositories and access checks against a scratch database created on the
- * DATABASE_URL server and dropped afterwards. It never writes to the
- * DATABASE_URL database.
+ * TEST_DATABASE_URL server and dropped afterwards. It never writes to the
+ * TEST_DATABASE_URL database itself.
  */
-const DATABASE_URL =
-  process.env.DATABASE_URL ??
-  'postgresql://resqgrid:resqgrid@localhost:5432/resqgrid';
-const MIGRATIONS = resolve(__dirname, '../../../../drizzle');
+const REPOSITORY_ROOT = resolve(__dirname, '../../../..');
+const DATABASE_URL = requireDisposableDatabaseUrl();
+const MIGRATIONS = resolve(REPOSITORY_ROOT, 'drizzle');
 
 const MEMBER_ID = '4d000000-0000-4000-8000-000000000001';
 const FORMER_MEMBER_ID = '4d000000-0000-4000-8000-000000000002';
@@ -227,6 +229,55 @@ describe('Organization access foundation (PostgreSQL)', () => {
     });
   });
 });
+
+/**
+ * Requires TEST_DATABASE_URL and refuses any server used by DATABASE_URL or
+ * by the development, QA or production env files, because this suite creates
+ * and drops a database on that server.
+ */
+function requireDisposableDatabaseUrl(): string {
+  const value = process.env.TEST_DATABASE_URL?.trim();
+  if (!value) {
+    throw new Error(
+      'TEST_DATABASE_URL must point to a disposable PostgreSQL server.',
+    );
+  }
+
+  const target = serverOf(value);
+  refuseSameServer(target, process.env.DATABASE_URL?.trim(), 'DATABASE_URL');
+  for (const nodeEnv of ['development', 'qa', 'production']) {
+    for (const file of resolveEnvFilePath(nodeEnv)) {
+      const path = resolve(REPOSITORY_ROOT, file);
+      if (!existsSync(path)) {
+        continue;
+      }
+      const appUrl = parseEnv(readFileSync(path, 'utf8')).DATABASE_URL;
+      refuseSameServer(target, appUrl, file);
+    }
+  }
+  return value;
+}
+
+/** `source` names where `appUrl` came from; the URL itself is never shown. */
+function refuseSameServer(
+  target: string,
+  appUrl: string | undefined,
+  source: string,
+): void {
+  if (appUrl && serverOf(appUrl) === target) {
+    throw new Error(
+      `TEST_DATABASE_URL uses the same server as ${source}; use a disposable server.`,
+    );
+  }
+}
+
+function serverOf(databaseUrl: string): string {
+  const { hostname, port } = new URL(databaseUrl);
+  const host = ['127.0.0.1', '::1', '[::1]'].includes(hostname)
+    ? 'localhost'
+    : hostname;
+  return `${host}:${port || '5432'}`;
+}
 
 async function seed(client: Sql): Promise<void> {
   await client`

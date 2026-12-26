@@ -216,6 +216,30 @@ describe('OrganizationAccessService', () => {
       ).not.toThrow();
     });
 
+    it('requireStatus and requireCapability check an organization the caller is not a member of', () => {
+      const receiver: OrganizationRecord = {
+        ...organization,
+        type: 'NGO',
+        capability: 'RECEIVE',
+        status: 'SUSPENDED',
+      };
+
+      expect(() =>
+        service.requireCapability(
+          { organization: receiver },
+          'RECEIVE',
+          'forbidden',
+        ),
+      ).not.toThrow();
+      expect(() =>
+        service.requireStatus(
+          { organization: receiver },
+          ['ACTIVE'],
+          'Receiver is not active.',
+        ),
+      ).toThrow(new ConflictException('Receiver is not active.'));
+    });
+
     it('requireCapability rejects another capability with 403 and the caller message', () => {
       expect(() =>
         service.requireCapability(

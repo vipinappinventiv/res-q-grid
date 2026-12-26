@@ -31,6 +31,12 @@ export interface OrganizationMemberContext {
   membership: ActiveMembershipRecord;
 }
 
+/** Any organization to check, including one the caller is not a member of. */
+export type OrganizationSubject = Pick<
+  OrganizationMemberContext,
+  'organization'
+>;
+
 /**
  * Organization access checks shared by feature modules. A missing
  * organization and a non-member caller are the same opaque 404.
@@ -99,21 +105,21 @@ export class OrganizationAccessService {
   }
 
   requireStatus(
-    context: OrganizationMemberContext,
+    { organization }: OrganizationSubject,
     allowedStatuses: readonly OrganizationStatus[],
     conflictMessage: string,
   ): void {
-    if (!allowedStatuses.includes(context.organization.status)) {
+    if (!allowedStatuses.includes(organization.status)) {
       throw new ConflictException(conflictMessage);
     }
   }
 
   requireCapability(
-    context: OrganizationMemberContext,
+    { organization }: OrganizationSubject,
     capability: OrganizationCapability,
     forbiddenMessage: string,
   ): void {
-    if (context.organization.capability !== capability) {
+    if (organization.capability !== capability) {
       throw new ForbiddenException(forbiddenMessage);
     }
   }
