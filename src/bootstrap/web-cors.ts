@@ -37,7 +37,13 @@ export function corsOptionsFor(
       callback(null, false);
     },
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'X-Organization-Id',
+      'Idempotency-Key',
+    ],
     credentials: false,
   };
 }

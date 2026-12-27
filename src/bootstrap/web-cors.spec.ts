@@ -26,6 +26,16 @@ describe('web CORS', () => {
     ).toBe(false);
   });
 
+  it('allows the session, organization and idempotency request headers', () => {
+    expect(corsOptionsFor('production', undefined).allowedHeaders).toEqual([
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'X-Organization-Id',
+      'Idempotency-Key',
+    ]);
+  });
+
   it('allows requests that do not send an Origin header', () => {
     const options = corsOptionsFor('production', undefined);
     const origin = options.origin;
