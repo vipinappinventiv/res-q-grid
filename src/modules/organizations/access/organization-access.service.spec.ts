@@ -190,6 +190,29 @@ describe('OrganizationAccessService', () => {
       ).toThrow(new ForbiddenException('Cannot manage locations.'));
     });
 
+    it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'] as const)(
+      'requireAction allows %s to publish a donation',
+      (role) => {
+        expect(() =>
+          service.requireAction(
+            context({ membership: { role } }),
+            ORGANIZATION_ACTIONS.PUBLISH_DONATION,
+            'Cannot publish donations.',
+          ),
+        ).not.toThrow();
+      },
+    );
+
+    it('requireAction rejects MEMBER publishing a donation with 403', () => {
+      expect(() =>
+        service.requireAction(
+          context({ membership: { role: 'MEMBER' } }),
+          ORGANIZATION_ACTIONS.PUBLISH_DONATION,
+          'Cannot publish donations.',
+        ),
+      ).toThrow(new ForbiddenException('Cannot publish donations.'));
+    });
+
     it('requireStatus allows a listed status', () => {
       expect(() =>
         service.requireStatus(

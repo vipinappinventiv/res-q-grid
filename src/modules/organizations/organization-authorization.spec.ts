@@ -96,6 +96,38 @@ describe('organization-authorization', () => {
     });
   });
 
+  describe('canPerformOrganizationAction PUBLISH_DONATION', () => {
+    it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'] as const)(
+      'allows %s',
+      (role) => {
+        expect(
+          canPerformOrganizationAction(
+            role,
+            ORGANIZATION_ACTIONS.PUBLISH_DONATION,
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it('denies MEMBER', () => {
+      expect(
+        canPerformOrganizationAction(
+          'MEMBER',
+          ORGANIZATION_ACTIONS.PUBLISH_DONATION,
+        ),
+      ).toBe(false);
+    });
+
+    it('denies unknown roles', () => {
+      expect(
+        canPerformOrganizationAction(
+          'SUPER_ADMIN',
+          ORGANIZATION_ACTIONS.PUBLISH_DONATION,
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe('canRemoveMembershipRole', () => {
     it.each(['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR', 'MEMBER'] as const)(
       'allows OWNER to remove %s',

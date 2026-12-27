@@ -34,6 +34,7 @@ export const ORGANIZATION_ACTIONS = {
   LIST_MEMBER_HISTORY: 'LIST_MEMBER_HISTORY',
   CHANGE_MEMBER_ROLE: 'CHANGE_MEMBER_ROLE',
   REMOVE_MEMBER: 'REMOVE_MEMBER',
+  PUBLISH_DONATION: 'PUBLISH_DONATION',
 } as const;
 
 export type OrganizationAction =
@@ -56,6 +57,10 @@ const MEMBER_MANAGE_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set([
   'OWNER',
   'ADMIN',
 ]);
+
+const DONATION_PUBLISH_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set(
+  ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
+);
 
 /** Roles an ADMIN may remove. OWNER cannot be removed by ADMIN. */
 const ADMIN_REMOVABLE_ROLES: ReadonlySet<OrganizationMembershipRole> = new Set([
@@ -97,6 +102,7 @@ const ACTION_ALLOWED_ROLES: Record<
   LIST_MEMBER_HISTORY: LIST_MEMBER_HISTORY_ROLES,
   CHANGE_MEMBER_ROLE: MEMBER_MANAGE_ROLES,
   REMOVE_MEMBER: MEMBER_MANAGE_ROLES,
+  PUBLISH_DONATION: DONATION_PUBLISH_ROLES,
 };
 
 export function isOrganizationMembershipRole(
