@@ -7,9 +7,10 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ORGANIZATION_NOT_FOUND_MESSAGE } from '../../../constants/messages.constants';
-import type {
-  DatabaseExecutor,
-  DatabaseTransaction,
+import {
+  DatabaseService,
+  type DatabaseExecutor,
+  type DatabaseTransaction,
 } from '../../../database/database.service';
 import {
   MembershipRepository,
@@ -25,6 +26,7 @@ import {
   OrganizationAccessService,
   type OrganizationMemberContext,
 } from './organization-access.service';
+import { OrganizationContextGuard } from './organization-context.guard';
 
 const USER_ID = '4c000000-0000-4000-8000-000000000001';
 const ORGANIZATION_ID = '4c000000-0000-4000-8000-000000000002';
@@ -278,18 +280,25 @@ describe('OrganizationAccessService', () => {
 describe('OrganizationAccessModule', () => {
   @Global()
   @Module({
-    providers: [OrganizationRepository, MembershipRepository],
-    exports: [OrganizationRepository, MembershipRepository],
+    providers: [
+      OrganizationRepository,
+      MembershipRepository,
+      { provide: DatabaseService, useValue: {} },
+    ],
+    exports: [OrganizationRepository, MembershipRepository, DatabaseService],
   })
   class RepositoriesModule {}
 
-  it('resolves OrganizationAccessService from the global repositories', async () => {
+  it('resolves OrganizationAccessService and OrganizationContextGuard from the global providers', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [RepositoriesModule, OrganizationAccessModule],
     }).compile();
 
     expect(moduleRef.get(OrganizationAccessService)).toBeInstanceOf(
       OrganizationAccessService,
+    );
+    expect(moduleRef.get(OrganizationContextGuard)).toBeInstanceOf(
+      OrganizationContextGuard,
     );
     await moduleRef.close();
   });

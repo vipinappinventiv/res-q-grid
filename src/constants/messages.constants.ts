@@ -160,6 +160,12 @@ export const CREATE_ORGANIZATION_LOCATION_SUCCESS_MESSAGE =
 
 export const ORGANIZATION_NOT_FOUND_MESSAGE = 'Organization not found.';
 
+export const ORGANIZATION_ID_HEADER_REQUIRED_MESSAGE =
+  'X-Organization-Id header is required.';
+
+export const ORGANIZATION_ID_HEADER_INVALID_MESSAGE =
+  'X-Organization-Id header must be a valid UUID.';
+
 export const ORGANIZATION_DETAIL_SUMMARY =
   'Get organization details and active locations for discovery or membership';
 
